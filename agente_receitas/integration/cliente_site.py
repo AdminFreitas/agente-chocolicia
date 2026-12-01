@@ -1,11 +1,11 @@
-"""Cliente HTTP do agente para os contratos atual e v1 do site.
+"""Cliente HTTP do agente para a API atual do site Chocolícia.
 
-O runtime usa `legacy` até o servidor aceitar v1: esse caminho envia somente o schema
-atual de receitas, omite `X-Contract-Version` e bloqueia publicação. O caminho v1
-mantém os cabeçalhos e escopos definidos em docs/06.
+O modelo ReceitaV1 espelha os campos enviados a shared/recipes.ts: recipeInputSchema.
+O endpoint atual não negocia versões por cabeçalho; o cliente valida localmente e envia
+o JSON com os campos exigidos pelo servidor, incluindo agentIdempotencyKey.
 
 Erros 4xx não são reenviados; 429 respeita Retry-After; 5xx e timeout têm retentativas
-limitadas. Tokens não aparecem em logs, repr nem mensagens de erro. `dry_run` valida
+limitadas. Tokens não aparecem em logs, repr nem mensagens de erro. dry_run valida
 o payload e não faz rede. O transporte é injetável para testes.
 """
 
