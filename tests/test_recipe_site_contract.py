@@ -85,3 +85,17 @@ def test_capa_generate_e_rejeitada_sem_endpoint_de_upload_no_site():
         assert "POST /api/uploads" in str(exc)
     else:
         raise AssertionError("capa gerada não pode ser enviada sem endpoint de upload")
+
+
+def test_capa_com_licenca_restritiva_e_rejeitada():
+    restricted = {**COVER, "license": "CC BY-SA 4.0"}
+    try:
+        build_payload(
+            "receita", GENERATED, topic="Bolos de chocolate", cover=restricted,
+            model="gemini:flash", subcategoria="bolos-de-chocolate",
+            run_id="github-run-123",
+        )
+    except ValueError as exc:
+        assert "Licença de imagem recusada" in str(exc)
+    else:
+        raise AssertionError("licença CC BY-SA não pode ser aceita")
