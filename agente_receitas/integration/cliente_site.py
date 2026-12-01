@@ -170,7 +170,6 @@ class ClienteSite:
         allow_local_http: bool = False,
         allow_production: bool = False,
         contract: str = "v1",
-        upload_images: bool = False,
     ):
         partes = urlparse(base_url or "")
         host = (partes.hostname or "").lower().rstrip(".")
@@ -196,7 +195,6 @@ class ClienteSite:
         self._tokens = {"draft": token_draft or None, "publish": token_publish or None}
         self.fase, self.contract_version, self.dry_run = fase, str(contract_version), dry_run
         self.contract = contract
-        self.upload_images = upload_images
         self._espera, self._timeout, self._max, self._base_espera = espera, timeout, max(1, max_tentativas), base_espera
         self._gerar_id = gerar_id
         self._http = cliente or httpx.Client(timeout=timeout)
