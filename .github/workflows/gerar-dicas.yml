@@ -2,7 +2,7 @@ name: Gerar dica (Chocolícia)
 
 # Execução manual e controlada somente no Preview.
 # O agente envia dicas exclusivamente para POST /api/tips.
-# dry_run=true e publish=false são os padrões seguros; publicar exige seleção explícita.
+# dry_run=true é o padrão seguro; o envio real cria somente rascunho.
 
 on:
   workflow_dispatch:
@@ -23,10 +23,6 @@ on:
         description: "Gera e valida, mas não envia ao site"
         type: boolean
         default: true
-      publish:
-        description: "Publica em vez de criar rascunho (somente quando autorizado)"
-        type: boolean
-        default: false
       target:
         description: "Ambiente de destino"
         type: choice
@@ -52,7 +48,7 @@ jobs:
       # --- Execução ---
       TARGET: preview
       DRY_RUN: ${{ inputs.dry_run == false && 'false' || 'true' }}
-      PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
+      PUBLISH: "false"
       ASSUNTO: ${{ inputs.assunto || 'automatico' }}
       CONTRACT_VERSION: "1"
       AGENT_PHASE: "1"
@@ -60,7 +56,6 @@ jobs:
       # --- Site (o agente só fala com o site por API) ---
       SITE_BASE_URL_PREVIEW: https://chocolicia-git-fix-neon-tips-335ad2-chocoliciaartedosdoces-9565.vercel.app
       SITE_TOKEN_DRAFT_PREVIEW: ${{ secrets.SITE_TOKEN_DRAFT_PREVIEW }}
-      SITE_TOKEN_PUBLISH_PREVIEW: ${{ secrets.SITE_TOKEN_PUBLISH_PREVIEW }}
 
       # --- Provedores de IA (somente os da lista de modelos aprovados) ---
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
@@ -75,7 +70,6 @@ jobs:
       # --- Imagens (bancos de imagens) ---
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-      CHOCOLICIA_COVER_JSON: ${{ vars.CHOCOLICIA_COVER_JSON }}
 
     steps:
       - uses: actions/checkout@v4
@@ -120,9 +114,6 @@ jobs:
             exit 1
           fi
           ARGS=(--assunto "${ASSUNTO}" --target "${TARGET}")
-          if [ "${PUBLISH}" = "true" ] && [ "${DRY_RUN}" != "true" ]; then
-            ARGS+=(--publish)
-          fi
           if [ "${DRY_RUN}" = "true" ]; then
             ARGS+=(--dry-run)
           fi

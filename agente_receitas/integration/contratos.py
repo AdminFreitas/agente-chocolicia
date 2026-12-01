@@ -117,7 +117,7 @@ class ReceitaLegada(_Estrito):
     subcategorySlug: Optional[str] = Field(default=None, min_length=1, max_length=120, pattern=SLUG_RE)
     coverImageUrl: AnyHttpUrl
     coverImageAlt: str = Field(min_length=8, max_length=240)
-    ingredients: list[SecaoIngredientesLegado] = Field(min_length=1, max_length=20)
+    ingredients: list[SecaoIngredientesLegada] = Field(min_length=1, max_length=20)
     steps: list[PassoLegado] = Field(min_length=2, max_length=30)
     prepTimeMin: int = Field(ge=1, le=1440)
     cookTimeMin: int = Field(ge=0, le=1440)

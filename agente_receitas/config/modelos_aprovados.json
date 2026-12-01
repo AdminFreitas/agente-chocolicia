@@ -1,94 +1,33 @@
 {
   "criacao": [
-    {
-      "provedor": "groq",
-      "modelo": "openai/gpt-oss-120b",
-      "familia": "openai-gpt-oss"
-    },
-    {
-      "provedor": "gemini",
-      "modelo": "gemini-3.8-flash",
-      "familia": "google-gemini"
-    },
-    {
-      "provedor": "openrouter",
-      "modelo": "meta-llama/llama-3.3-70b-instruct",
-      "familia": "meta-llama-3.3"
-    }
+    {"provedor":"gemini","modelo":"gemini-3.8-flash","familia":"google-gemini"},
+    {"provedor":"groq","modelo":"openai/gpt-oss-120b","familia":"openai-gpt-oss"},
+    {"provedor":"openrouter","modelo":"meta-llama/llama-3.3-70b-instruct","familia":"meta-llama-3.3"},
+    {"provedor":"ollama","modelo":"qwen2.5:3b","familia":"ollama-qwen2.5-3b"}
   ],
   "reparo": [
-    {
-      "provedor": "groq",
-      "modelo": "openai/gpt-oss-120b",
-      "familia": "openai-gpt-oss"
-    },
-    {
-      "provedor": "gemini",
-      "modelo": "gemini-3.8-flash",
-      "familia": "google-gemini"
-    },
-    {
-      "provedor": "openrouter",
-      "modelo": "meta-llama/llama-3.3-70b-instruct",
-      "familia": "meta-llama-3.3"
-    }
+    {"provedor":"gemini","modelo":"gemini-3.8-flash","familia":"google-gemini"},
+    {"provedor":"groq","modelo":"openai/gpt-oss-120b","familia":"openai-gpt-oss"},
+    {"provedor":"openrouter","modelo":"meta-llama/llama-3.3-70b-instruct","familia":"meta-llama-3.3"},
+    {"provedor":"ollama","modelo":"qwen2.5:3b","familia":"ollama-qwen2.5-3b"}
   ],
   "revisao": [
-    {
-      "provedor": "groq",
-      "modelo": "openai/gpt-oss-120b",
-      "familia": "openai-gpt-oss"
-    },
-    {
-      "provedor": "gemini",
-      "modelo": "gemini-3.8-flash",
-      "familia": "google-gemini"
-    },
-    {
-      "provedor": "openrouter",
-      "modelo": "meta-llama/llama-3.3-70b-instruct",
-      "familia": "meta-llama-3.3"
-    }
+    {"provedor":"gemini","modelo":"gemini-3.8-flash","familia":"google-gemini"},
+    {"provedor":"groq","modelo":"openai/gpt-oss-120b","familia":"openai-gpt-oss"},
+    {"provedor":"openrouter","modelo":"meta-llama/llama-3.3-70b-instruct","familia":"meta-llama-3.3"},
+    {"provedor":"ollama","modelo":"qwen2.5:3b","familia":"ollama-qwen2.5-3b"}
   ],
   "extracao": [
-    {
-      "provedor": "groq",
-      "modelo": "openai/gpt-oss-120b",
-      "familia": "openai-gpt-oss"
-    },
-    {
-      "provedor": "gemini",
-      "modelo": "gemini-3.8-flash",
-      "familia": "google-gemini"
-    },
-    {
-      "provedor": "openrouter",
-      "modelo": "meta-llama/llama-3.3-70b-instruct",
-      "familia": "meta-llama-3.3"
-    }
+    {"provedor":"gemini","modelo":"gemini-3.8-flash","familia":"google-gemini"},
+    {"provedor":"groq","modelo":"openai/gpt-oss-120b","familia":"openai-gpt-oss"},
+    {"provedor":"openrouter","modelo":"meta-llama/llama-3.3-70b-instruct","familia":"meta-llama-3.3"},
+    {"provedor":"ollama","modelo":"qwen2.5:3b","familia":"ollama-qwen2.5-3b"}
   ],
   "seo": [
-    {
-      "provedor": "groq",
-      "modelo": "openai/gpt-oss-120b",
-      "familia": "openai-gpt-oss"
-    },
-    {
-      "provedor": "gemini",
-      "modelo": "gemini-3.8-flash",
-      "familia": "google-gemini"
-    },
-    {
-      "provedor": "openrouter",
-      "modelo": "meta-llama/llama-3.3-70b-instruct",
-      "familia": "meta-llama-3.3"
-    }
+    {"provedor":"gemini","modelo":"gemini-3.8-flash","familia":"google-gemini"},
+    {"provedor":"groq","modelo":"openai/gpt-oss-120b","familia":"openai-gpt-oss"},
+    {"provedor":"openrouter","modelo":"meta-llama/llama-3.3-70b-instruct","familia":"meta-llama-3.3"},
+    {"provedor":"ollama","modelo":"qwen2.5:3b","familia":"ollama-qwen2.5-3b"}
   ],
-  "visao": [
-    {
-      "provedor": "gemini",
-      "modelo": "gemini-3.8-flash",
-      "familia": "google-gemini"
-    }
-  ]
+  "visao": [{"provedor":"gemini","modelo":"gemini-3.8-flash","familia":"google-gemini"}]
 }

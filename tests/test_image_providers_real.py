@@ -31,7 +31,7 @@ TERMOS_TESTE = [
 ]
 
 
-def testar_provedor_individual(provider, termo="Bolo de cenoura com chocolate"):
+def _testar_provedor_individual(provider, termo="Bolo de cenoura com chocolate"):
     print(f"\n==========================================")
     print(f"Testando Provedor: {provider.name.upper()}")
     print(f"==========================================")
@@ -140,7 +140,7 @@ def main():
 
     for p in provedores:
         termo = termos_map.get(p.name, "Bolo de chocolate")
-        resultado, dados = testar_provedor_individual(p, termo=termo)
+        resultado, dados = _testar_provedor_individual(p, termo=termo)
         status_final[p.name] = resultado
         detalhes_testes[p.name] = dados
 

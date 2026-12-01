@@ -12,7 +12,7 @@ Preserva integralmente:
 - A compatibilidade com buscar_imagem_capa(titulo, tema, categoria)
 - A compatibilidade com buscar_imagem_noticia(...)
 - O fluxo de retorno de dicionários com imagem_url, imagem_fonte, imagem_autor, etc.
-- O novo contrato estruturado de receitas e artigos (mode, provider, sourceImageUrl, stored_image_url)
+- O novo contrato estruturado de receitas (mode, provider, sourceImageUrl, stored_image_url)
 """
 
 import os
@@ -60,7 +60,7 @@ def buscar_imagem_capa(
     categoria: str | None = None,
 ) -> Optional[Dict[str, Any]]:
     """
-    Função de compatibilidade consumida por pipeline/gerar_artigos.py e agents/seo.py.
+    Função de compatibilidade consumida por agents/seo.py.
     Preserva a assinatura e o formato de dicionário esperado pelo código existente.
     """
     res = buscar_imagem_receita(

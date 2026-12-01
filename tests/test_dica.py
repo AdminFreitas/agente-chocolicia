@@ -106,6 +106,14 @@ class DicaFlowTests(unittest.TestCase):
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("preparo", dry_run=True)
 
+    def test_dica_sem_capa_nao_inclui_campos_de_capa(self):
+        with patch.dict(os.environ, {"CHOCOLICIA_COVER_JSON": ""}, clear=False):
+            with patch.object(gerar_dica, "ClienteSite") as cliente:
+                result = gerar_dica.gerar_dica("preparo", dry_run=True)
+        cliente.assert_not_called()
+        self.assertNotIn("coverImageUrl", result["payload"])
+        self.assertNotIn("coverImageAlt", result["payload"])
+
 
 if __name__ == "__main__":
     unittest.main()

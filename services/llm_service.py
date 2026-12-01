@@ -3,7 +3,6 @@ import os
 import re
 import time
 import unicodedata
-from datetime import date
 from pathlib import Path
 from typing import Callable
 
@@ -14,6 +13,7 @@ from config.settings import (
     GROQ_API_KEY,
     OPENROUTER_API_KEY,
     FALLBACK_ORDER,
+    OLLAMA_BASE_URL,
 )
 
 
@@ -98,7 +98,7 @@ def _ordenar_modelos_por_fallback(modelos: list[dict]) -> list[dict]:
 
 def _chave_provedor(provedor: str) -> str | None:
     if provedor == "ollama":
-        return "local"  # Ollama não exige chave de API; disponibilidade é validada na chamada.
+        return (os.getenv("OLLAMA_BASE_URL") or os.getenv("OLLAMA_URL") or OLLAMA_BASE_URL).strip() or None
     return {
         "gemini": GEMINI_API_KEY,
         "groq": GROQ_API_KEY,
@@ -279,26 +279,3 @@ def gerar_texto_com_metadados(
         prompt = tarefa
         tarefa = "criacao"
     return _gerar_texto_com_metadados(tarefa, prompt, tentativas_por_provedor)
-
-
-def gerar_artigo(tema: str, categoria: str = "Culinária", tentativas_por_provedor: int = 2) -> dict:
-    prompt = f"""Você é um redator culinário especializado em Chocolícia.
-Escreva um conteúdo culinário em português do Brasil sobre: "{tema}"
-Categoria: {categoria}
-Responda com:
-TITULO: ...
-RESUMO: ...
-TEMPO_LEITURA: X min
-===CORPO===
-..."""
-    resposta = gerar_texto_com_metadados("criacao", prompt, tentativas_por_provedor)
-    dados = _parsear_resposta(resposta["texto"])
-    return {
-        **dados,
-        "slug": _gerar_slug(dados["titulo"]),
-        "categoria": categoria,
-        "conteudo_markdown": dados["corpo"].strip(),
-        "data": date.today().isoformat(),
-        "provedor": resposta["provedor"],
-        "modelo": resposta["modelo"],
-    }

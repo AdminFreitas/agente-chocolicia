@@ -1,8 +1,8 @@
 import json
+import os
 import re
 import time
 import unicodedata
-from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
@@ -13,6 +13,7 @@ from agente_receitas.config.settings import (
     GROQ_API_KEY,
     OPENROUTER_API_KEY,
     FALLBACK_ORDER,
+    OLLAMA_BASE_URL,
 )
 
 
@@ -150,7 +151,7 @@ def validar_configuracao_modelos(tarefas: list[str]) -> None:
 
 def _chave_provedor(provedor: str) -> str | None:
     if provedor == "ollama":
-        return "local"  # Ollama não exige chave de API; disponibilidade é validada na chamada.
+        return (os.getenv("OLLAMA_BASE_URL") or os.getenv("OLLAMA_URL") or OLLAMA_BASE_URL).strip() or None
     return {
         "gemini": GEMINI_API_KEY,
         "groq": GROQ_API_KEY,
@@ -278,25 +279,3 @@ def gerar_texto_com_metadados(
         prompt = tarefa
         tarefa = "criacao"
     return _gerar_com_metadados(tarefa, prompt, tentativas_por_provedor, familia_excluida)
-
-
-def gerar_artigo(tema: str, categoria: str = "Tecnologia", tentativas_por_provedor: int = 2) -> dict:
-    prompt = f"""Voce e um escritor especializado em Chocolicia.
-Escreva um artigo em portugues sobre: "{tema}"
-Categoria: {categoria}
-Responda com:
-TITULO: ...
-RESUMO: ...
-TEMPO_LEITURA: X min
-===CORPO===
-..."""
-    texto = gerar_texto("criacao", prompt, tentativas_por_provedor)
-    dados = _parsear_resposta(texto)
-    return {
-        **dados,
-        "slug": _gerar_slug(dados["titulo"]),
-        "categoria": categoria,
-        "conteudo_markdown": dados["corpo"].strip(),
-        "data": date.today().isoformat(),
-        "provedor": _modelos_aprovados("criacao")[0]["provedor"],
-    }
