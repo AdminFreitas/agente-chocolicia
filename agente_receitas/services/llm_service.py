@@ -13,7 +13,6 @@ from agente_receitas.config.settings import (
     GROQ_API_KEY,
     OPENROUTER_API_KEY,
     FALLBACK_ORDER,
-    OLLAMA_BASE_URL,
 )
 
 
@@ -150,8 +149,6 @@ def validar_configuracao_modelos(tarefas: list[str]) -> None:
 
 
 def _chave_provedor(provedor: str) -> str | None:
-    if provedor == "ollama":
-        return (os.getenv("OLLAMA_BASE_URL") or os.getenv("OLLAMA_URL") or OLLAMA_BASE_URL).strip() or None
     return {
         "gemini": GEMINI_API_KEY,
         "groq": GROQ_API_KEY,
@@ -203,9 +200,6 @@ def _chamar_provedor(item: dict, prompt: str) -> str:
     modelo = _modelo_resolvido(item)
     if not modelo:
         raise ModeloNaoAprovado(f"Modelo aprovado sem identificador para {provedor}")
-    if provedor == "ollama":
-        from integration.ollama_provider import gerar_texto as gerar_ollama
-        return gerar_ollama(prompt, modelo)
     if provedor == "gemini":
         return _chamar_gemini(prompt, modelo)
     if provedor in {"groq", "openrouter"}:
