@@ -17,6 +17,7 @@ define; entra como parâmetro) e collections (a pauta não as traz; parâmetro).
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from typing import Optional, Sequence
@@ -102,7 +103,7 @@ def montar_payload_receita(
             if slug_ing is None:
                 fora.append(it["nome"])
             itens.append({"name": it["nome"], "quantity": it["quantidade"], "unit": it["unidade"],
-                          "note": it.get("observacao"), "ingredientSlug": slug_ing})
+                          **({"note": it["observacao"]} if it.get("observacao") else {})})
         secoes.append({"name": sec["nome"], "items": itens})
     if fora and fase <= 1:
         raise IngredienteForaDoCatalogo(fora)
@@ -121,33 +122,40 @@ def montar_payload_receita(
     flags = list(ficha.get("tecnica_flags") or [])
     modelo_ia = "/".join(x for x in (modelo.get("provedor"), modelo.get("modelo")) if x)[:120] or "nao-informado"
 
+    subcategory_slug = pauta["subcategoria"]
+    category = pauta.get("categoria")
+    categorias_validas = {
+        "Bolos", "Brigadeiros e docinhos", "Tortas", "Sobremesas",
+        "Chocolates", "Festas e buffet", "Datas especiais",
+    }
+    if category not in categorias_validas:
+        raise ContratoInvalido([{"campo": "category", "detalhe": "categoria deve corresponder à taxonomia de shared/recipes.ts"}])
+    image_url = cover_image_url or (cover or {}).get("sourceImageUrl")
+    if not isinstance(image_url, str) or not image_url.startswith("https://"):
+        raise ContratoInvalido([{"campo": "coverImageUrl", "detalhe": "o site atual exige URL HTTPS pública; não há endpoint REST de upload para o agente"}])
+    idempotency_key = hashlib.sha256(f"recipe|{pauta['topic_slug']}|{run_id}".encode("utf-8")).hexdigest()
     bruto = {
         "title": conteudo["titulo"],
         "slug": slugificar(conteudo["titulo"], 180),
         "excerpt": conteudo["descricao_curta"],
-        "category": pauta.get("categoria"),
-        "intro": conteudo.get("introducao"),
-        "subcategorySlug": pauta["subcategoria"],
+        "category": category,
+        "subcategorySlug": subcategory_slug,
         "prepTimeMin": conteudo["tempo_preparo_min"],
-        "cookTimeMin": conteudo.get("tempo_cozimento_min"),
-        "restTimeMin": conteudo.get("tempo_descanso_min"),
+        "cookTimeMin": conteudo.get("tempo_cozimento_min") or 0,
         "servings": conteudo["rendimento_porcoes"],
-        "yieldLabel": conteudo.get("rendimento_texto"),
         "difficulty": calcular_dificuldade(len(passos), flags),
         "ingredients": secoes,
         "steps": passos,
-        "tips": [conteudo["dica_extra"]] if conteudo.get("dica_extra") else [],  # 03 §6.2: dica_extra -> tips
-        "storageNotes": storage_notes,
+        "tips": [conteudo["dica_extra"]] if conteudo.get("dica_extra") else [],
+        "storageNotes": storage_notes or "",
         "faq": [{"question": f["pergunta"], "answer": f["resposta"]} for f in conteudo.get("perguntas_frequentes", [])],
         "tags": tags[:12],
-        "occasions": ocasioes,
-        "collections": list(colecoes),
-        "diet": dieta,
-        "cover": cover,
-        "coverImageUrl": cover_image_url,
+        "coverImageUrl": image_url,
         "coverImageAlt": conteudo["texto_alt_imagem"],
         "status": status,
         "aiModel": modelo_ia,
+        "agentIdempotencyKey": idempotency_key,
+        "agentTopicSlug": pauta["topic_slug"],
         "generationMeta": {
             "run_id": run_id,
             "topic_slug": pauta["topic_slug"],
@@ -158,7 +166,7 @@ def montar_payload_receita(
                 for r in ficha.get("referencias_registro", [])
             ],
             "validators_version": validators_version,
-            "technique_flags": flags,
+            "cover": cover,
         },
     }
     try:
