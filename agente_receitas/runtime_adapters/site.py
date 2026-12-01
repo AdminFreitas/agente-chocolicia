@@ -27,7 +27,5 @@ def build_site_client(settings: Settings, *, dry_run: bool, target: str = "previ
         dry_run=dry_run,
         allow_local_http=settings.environment == "test",
         allow_production=production,
-        articles_enabled=settings.site_articles_enabled,
         contract=settings.site_contract,
-        upload_images=False if legacy else not dry_run,  # sem /api/uploads: capa vem de banco de imagens
     )
