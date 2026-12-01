@@ -126,7 +126,7 @@ class ReceitaLegada(_Estrito):
     status: Literal["draft", "published"] = "draft"
 
 
-_ARQUIVOS = {"recipe.v1.schema.json": ReceitaV1}
+_ARQUIVOS: dict[str, type[BaseModel]] = {}  # o schema canônico é shared/recipes.ts no repositório do site
 _ORIGEM = "espelho do subconjunto enviado a shared/recipes.ts: recipeInputSchema"
 
 
