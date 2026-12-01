@@ -17,6 +17,7 @@ receitas. Não use este módulo para publicar dicas.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import time
@@ -114,11 +115,18 @@ def to_site_recipe_payload(payload: dict) -> dict:
             "POST /api/recipes exige imagem já hospedada (coverImageUrl). Configure CHOCOLICIA_COVER_JSON com "
             "mode=stock e sourceImageUrl; cover.mode=generate não é suportado pelo site atual."
         )
+    if not isinstance(image_url, str) or not image_url.startswith("https://"):
+        raise SiteAPIError("coverImageUrl precisa ser uma URL pública HTTPS.")
     body = {key: payload[key] for key in SITE_RECIPE_FIELDS if key in payload}
     body["category"] = category_for_subcategory(payload.get("subcategorySlug"))
     body["coverImageUrl"] = image_url
-    # O site não tem campo de crédito da imagem; preserva a atribuição em generationMeta.
-    body["generationMeta"] = {**(payload.get("generationMeta") or {}), "cover": cover}
+    # O handler do site exige a chave no JSON; o header sozinho não é suficiente.
+    meta = payload.get("generationMeta") or {}
+    run_id = str(meta.get("run_id") or "")
+    topic_slug = str(meta.get("topic_slug") or payload.get("subcategorySlug") or "receita")
+    body["agentIdempotencyKey"] = hashlib.sha256(f"recipe|{topic_slug}|{run_id}".encode("utf-8")).hexdigest()
+    # O site não tem campo dedicado para crédito; preserva a atribuição em generationMeta.
+    body["generationMeta"] = {**meta, "cover": cover}
     return body
 
 
@@ -150,7 +158,7 @@ def _http_message(status: int, body: str) -> str:
 
 
 def post_content(payload: dict, tipo: str, topic_slug: str) -> dict:
-    """Envia uma vez pelo contrato legado de receitas, sem retry ou idempotência presumida."""
+    """Envia uma vez; inclui a chave idempotente no JSON exigido pelo handler atual."""
     if tipo != "receita":
         raise SiteAPIError(
             "Este cliente aceita somente receitas. Dicas usam o cliente dedicado para /api/tips."
@@ -162,8 +170,7 @@ def post_content(payload: dict, tipo: str, topic_slug: str) -> dict:
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
-        # Este cliente converte payloads para o contrato legado. Não envie
-        # X-Contract-Version: 1, pois isso seleciona o endpoint v1 estrito.
+        "Idempotency-Key": body["agentIdempotencyKey"],
         "X-Request-Id": str(uuid.uuid4()),
     }
     # Token OIDC efêmero do GitHub Actions para Trusted Sources da Vercel.
