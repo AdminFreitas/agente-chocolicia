@@ -69,7 +69,6 @@ class Settings:
     recipes_agent_token: str
     site_contract: str
     contract_version: str
-    site_articles_enabled: bool
     image_generation_enabled: bool
     request_timeout: float
     llm_timeout: float
@@ -168,7 +167,6 @@ class Settings:
             recipes_agent_token=os.getenv("RECIPES_AGENT_TOKEN", "").strip() if target == "production" else "",
             site_contract=contract,
             contract_version=contract_version,
-            site_articles_enabled=os.getenv("SITE_ARTICLES_ENABLED", "false").lower() == "true",
             image_generation_enabled=os.getenv("AGENT_IMAGE_GENERATION_ENABLED", "false").lower() == "true",
             request_timeout=float(os.getenv("AGENT_REQUEST_TIMEOUT") or "30"),
             llm_timeout=float(os.getenv("LLM_REQUEST_TIMEOUT") or ("180" if provider == "ollama" else "90")),
