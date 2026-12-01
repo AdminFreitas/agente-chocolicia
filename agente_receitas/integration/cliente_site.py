@@ -263,8 +263,6 @@ class ClienteSite:
             vercel_oidc = os.getenv("VERCEL_TRUSTED_OIDC_TOKEN", "").strip()
             if vercel_oidc:
                 cab["x-vercel-trusted-oidc-idp-token"] = vercel_oidc
-            if self.contract != "legacy":
-                cab["X-Contract-Version"] = self.contract_version
             if corpo is not None:
                 cab["Content-Type"] = "application/json"
             if chave:
@@ -490,7 +488,7 @@ class ClienteSite:
             return RespostaCriacao(
                 "dry_run", payload=corpo,
                 cabecalhos={"Authorization": "Bearer ***", "Content-Type": "application/json",
-                            "Idempotency-Key": chave, "X-Contract-Version": self.contract_version,
+                            "Idempotency-Key": chave,
                             "X-Request-Id": "<gerado a cada requisição>", "alvo": f"POST {caminho}"},
             )
 
