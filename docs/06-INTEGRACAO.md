@@ -2,34 +2,41 @@
 
 ## Princípio
 
-O agente Python gera e valida o conteúdo. O site recebe, autentica, persiste e apresenta esse conteúdo. O agente não acessa diretamente o banco Neon do site.
+O agente gera e valida receitas e dicas. O site autentica, persiste e apresenta o conteúdo. O agente não acessa diretamente o banco Neon do site.
+
+O escopo do agente é **somente receitas e dicas**. Artigos, técnicas e matérias não fazem parte do projeto.
 
 ## Receitas
 
-O ponto de entrada atual é `rodar_conteudo.py`. O fluxo usa `integration.content`, `services.llm_service` e `integration.site_client`.
+O ponto de entrada operacional é `rodar_conteudo.py`. O envio ocorre por `POST /api/recipes`, autenticado com Bearer igual a `RECIPES_AGENT_TOKEN` no site.
 
-O endpoint e o contrato de receitas utilizados por esse cliente ainda precisam ser comparados com a implementação do site durante a validação autorizada. Não considerar a publicação confirmada apenas porque o cliente e o workflow existem.
+O payload precisa seguir `shared/recipes.ts` (`recipeInputSchema`) no repositório `AdminFreitas/chocolicia`. Campos críticos:
+- `category`: uma das categorias definidas pelo site; o agente deriva a categoria a partir de `subcategorySlug`.
+- `coverImageUrl`: URL pública HTTPS da imagem.
+- `coverImageAlt`, `ingredients`, `steps`, `prepTimeMin`, `servings` e `difficulty`.
+- `agentIdempotencyKey`: chave SHA-256 obrigatória pelo handler e enviada no corpo JSON. O cabeçalho `Idempotency-Key` é redundante; o servidor usa o campo JSON.
+- `generationMeta`: inclui `run_id`, `topic_slug`, versão de prompt e proveniência da capa.
+
+O endpoint não seleciona schema por `X-Contract-Version`; o servidor valida diretamente `recipeInputSchema`. O cliente não deve tratar o cabeçalho de versão como mecanismo de compatibilidade.
+
+### Imagens
+
+O site atual não oferece `POST /api/uploads`. O procedimento `catalog.upload` é uma mutation tRPC protegida por `adminProcedure`, não uma rota de upload autenticada pelo token do agente.
+
+Até existir uma rota própria de upload para o agente, o fluxo de receitas aceita somente imagem stock com URL HTTPS pública e proveniência verificada. A URL é enviada em `coverImageUrl`; os créditos ficam em `generationMeta.cover`. Imagem gerada em bytes não pode ser enviada ao site por este contrato.
 
 ## Dicas
 
-O fluxo de dicas é iniciado por `python -m pipeline.gerar_dica`. O agente envia o payload do contrato do site para `POST /api/tips`, autenticado pelo Bearer `TIPS_AGENT_TOKEN` (ou pelo token compartilhado `RECIPES_AGENT_TOKEN`, quando configurado assim).
+O fluxo de dicas é iniciado por `python -m pipeline.gerar_dica`. O agente envia para `POST /api/tips`, autenticado por Bearer igual a `TIPS_AGENT_TOKEN` ou ao token compartilhado `RECIPES_AGENT_TOKEN`.
 
-Campos obrigatórios: `title`, `content`, `topicSlug` e `agentIdempotencyKey`. `topicSlug` precisa corresponder a um registro ativo em `tip_topics`; o agente não cria tópicos. A chave de idempotência é estável durante retries da mesma execução. A publicação pública requer `status=published`, `reviewStatus=approved` e `publishedAt` definido pelo backend.
+O payload contém `title`, `excerpt`, `content`, `tipType`, `topicSlug`, `status`, `reviewStatus`, `generationMeta` e `agentIdempotencyKey`. A chave é enviada no corpo JSON. O status padrão é `draft`; a publicação exige seleção explícita no workflow Preview.
 
-## Autenticação e configuração
+## Execução segura
 
-URLs e tokens são fornecidos por variáveis de ambiente e secrets do GitHub Actions. Não registrar valores secretos em arquivos versionados, logs ou documentação.
+Os workflows de receitas e dicas são manuais e fixados no Preview. Os padrões são `dry_run=true` e `publish=false`. Não há workflow legado de publicação direta em Production.
 
-Os workflows selecionam o ambiente de destino e o token correspondente. O agente deve chamar apenas a API do site; não utilizar conexões diretas ao Neon do site nem publicar conteúdo por commits em repositórios de código.
+O agente chama somente a API do site; não utiliza conexão direta ao Neon nem publica conteúdo por commits no repositório do site.
 
-## Validação pendente
+## Validação
 
-Na etapa de validação autorizada, confirmar:
-
-1. Assinaturas e formatos esperados por `integration.content` e `integration.site_client`.
-2. Campos obrigatórios e validações do payload de receitas.
-3. Campos obrigatórios de dicas e compatibilidade com `POST /api/tips`.
-4. Autenticação, URL e seleção correta de Preview/produção.
-5. Resposta de sucesso da API e persistência/exibição pelo site.
-
-Até essa validação, não afirmar que os fluxos de publicação estão operacionais.
+Testes unitários validam o formato local dos payloads e a montagem das requisições, mas não comprovam persistência real no Neon nem publicação pública. Essa comprovação exige execução autorizada no Preview, primeiro com uma dica em rascunho e depois com uma receita em rascunho, verificando resposta da API, registro persistido e replay idempotente.
