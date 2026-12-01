@@ -1,18 +1,12 @@
-"""Cliente autenticado para a API do site Chocolícia.
+"""Cliente de compatibilidade para envio de receitas à API atual da Chocolícia.
 
-Contrato da API existente na branch de integração do site (AdminFreitas/chocolicia):
+O ``POST /api/recipes`` valida ``shared/recipes.ts: recipeInputSchema``. O corpo
+precisa conter ``category``, ``coverImageUrl`` HTTPS e ``agentIdempotencyKey``.
+A chave é enviada no JSON e no cabeçalho; o servidor usa o campo do JSON.
 
-* ``POST /api/recipes``: compatibilidade com Bearer ``RECIPES_AGENT_TOKEN`` e
-  schema legado ``recipeInputSchema``. Exige ``category`` e ``coverImageUrl``
-  já hospedada. A branch nova do site aplica bloqueio server-side para publicação e
-  reconhece uma ``Idempotency-Key`` SHA-256 opcional nesta rota de compatibilidade.
-* Dicas são enviadas exclusivamente pelo cliente dedicado em ``agente_receitas.integration.cliente_site`` para ``POST /api/tips``.
-* Este módulo envia somente receitas pela rota de compatibilidade. Ele não declara
-  suporte a idempotência; o cliente ``agente_receitas.integration.cliente_site`` é o
-  responsável pelo contrato v1 e por retries seguros.
-
-O payload local é convertido para o schema legado somente para compatibilidade de
-receitas. Não use este módulo para publicar dicas.
+O cliente principal é ``agente_receitas.integration.cliente_site.ClienteSite``.
+Este módulo permanece apenas para compatibilidade de chamadas antigas de receitas:
+faz uma única tentativa HTTP e não envia dicas, artigos ou outros tipos de conteúdo.
 """
 
 from __future__ import annotations
@@ -154,7 +148,7 @@ def _http_message(status: int, body: str) -> str:
 
 
 def post_content(payload: dict, tipo: str, topic_slug: str) -> dict:
-    """Envia uma vez; inclui a chave idempotente no JSON exigido pelo handler atual."""
+    """Envia uma vez, sem retry; inclui a chave idempotente no JSON exigido pelo handler atual."""
     if tipo != "receita":
         raise SiteAPIError(
             "Este cliente aceita somente receitas. Dicas usam o cliente dedicado para /api/tips."
