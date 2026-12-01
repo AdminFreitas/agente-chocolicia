@@ -139,7 +139,7 @@ def _http_message(status: int, body: str) -> str:
     if status == 404:
         return "A rota do site não foi encontrada (HTTP 404). Confirme se /api/recipes está implantada no ambiente escolhido."
     if status == 409:
-        return "Slug duplicado (HTTP 409). Confira o artigo existente antes de qualquer novo envio."
+        return "Slug duplicado (HTTP 409). Confira a receita existente antes de qualquer novo envio."
     if status == 422:
         return "Categoria ou tópico não cadastrado/aceito pelo site (HTTP 422). Verifique os registros existentes no Neon." + (f" Detalhe: {details}" if details else "")
     if status == 503:
