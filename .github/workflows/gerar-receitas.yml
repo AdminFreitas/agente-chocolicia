@@ -52,8 +52,6 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      # Opcional: endpoint Ollama externo, acessível pelo runner do GitHub Actions.
-      OLLAMA_BASE_URL: ${{ secrets.OLLAMA_BASE_URL }}
       SITE_BASE_URL_PREVIEW: https://chocolicia-git-fix-neon-tips-335ad2-chocoliciaartedosdoces-9565.vercel.app
       SITE_TOKEN_DRAFT_PREVIEW: ${{ secrets.SITE_TOKEN_DRAFT_PREVIEW }}
       CHOCOLICIA_COVER_JSON: ${{ vars.CHOCOLICIA_COVER_JSON }}
