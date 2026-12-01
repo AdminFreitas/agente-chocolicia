@@ -153,20 +153,36 @@ def build_payload(
             **({"title": str(step["title"]).strip()} if step.get("title") else {}),
         })
 
+    raw_tags = generated.get("tags", [])
+    raw_tips = generated.get("tips", [])
+    raw_faq = generated.get("faq", [])
+    if not isinstance(raw_tags, list) or not isinstance(raw_tips, list) or not isinstance(raw_faq, list):
+        raise ValueError("tags, tips e faq devem ser listas.")
+    tags = list(dict.fromkeys(slugify(str(tag))[:40] for tag in raw_tags if slugify(str(tag))))[:12]
+    tips = [_require_text({"value": tip}, "value", 1, 1000) for tip in raw_tips[:12]]
+    faq = []
+    for entry in raw_faq[:12]:
+        if not isinstance(entry, dict):
+            raise ValueError("Cada FAQ precisa ser um objeto com question e answer.")
+        faq.append({
+            "question": _require_text(entry, "question", 1, 240),
+            "answer": _require_text(entry, "answer", 1, 1200),
+        })
+
     payload = {
         "title": title,
         "slug": slug,
         "excerpt": excerpt,
         "category": category,
         "subcategorySlug": subcategory_slug,
-        "tags": list(dict.fromkeys(slugify(str(tag))[:40] for tag in generated.get("tags", []) if slugify(str(tag))))[:12],
+        "tags": tags,
         "coverImageUrl": cover_data["sourceImageUrl"],
         "coverImageAlt": _require_text(generated, "coverImageAlt", 8, 240),
         "ingredients": ingredients,
         "steps": steps,
-        "tips": [str(t).strip() for t in generated.get("tips", []) if str(t).strip()][:12],
+        "tips": tips,
         "storageNotes": str(generated.get("storageNotes", "")).strip()[:3000],
-        "faq": generated.get("faq", [])[:12],
+        "faq": faq,
         "prepTimeMin": generated["prepTimeMin"],
         "cookTimeMin": generated["cookTimeMin"],
         "servings": generated["servings"],
