@@ -25,8 +25,7 @@ SITE_TOKEN_DRAFT_PREVIEW = env("SITE_TOKEN_DRAFT_PREVIEW")
 PESQUISA_PROVEDOR = env("PESQUISA_PROVEDOR", "mock")
 # Preferência global de fallback. Só são usados provedores com adaptador,
 # modelo aprovado na configuração da tarefa e credencial disponível.
-FALLBACK_ORDER = env("FALLBACK_ORDER", "gemini,groq,openrouter,ollama")
-OLLAMA_BASE_URL = env("OLLAMA_BASE_URL") or env("OLLAMA_URL")
+FALLBACK_ORDER = env("FALLBACK_ORDER", "gemini,groq,openrouter")
 GEMINI_API_KEY = env("GEMINI_API_KEY")
 GROQ_API_KEY = env("GROQ_API_KEY")
 OPENROUTER_API_KEY = env("OPENROUTER_API_KEY")
