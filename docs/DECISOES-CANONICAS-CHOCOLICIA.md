@@ -57,7 +57,10 @@ O Ollama está temporariamente fora do escopo operacional. Não é requisito par
 
 As alterações devem permanecer na branch `fix/gemini-client-lifecycle`. Testes unitários automatizados da PR podem ser executados para validar as correções. Não fazer merge, não executar geração ou publicação real, não alterar Neon, não aplicar migrações e não fazer deploy sem autorização explícita do responsável pelo projeto.
 
+## Provedores de IA
+
+Nesta etapa, o fallback operacional utiliza somente provedores em nuvem, na ordem definida por `FALLBACK_ORDER` (padrão: Gemini, Groq e OpenRouter). Ollama está fora do escopo operacional: não é configurado nos workflows, não integra o catálogo de modelos aprovados e não participa do runtime desta etapa. Não configurar nem exigir `OLLAMA_BASE_URL`.
 
 ## Execução e publicação
 
-O agente Python é responsável por gerar, validar e publicar automaticamente receitas e dicas pela API Chocolícia. Os workflows apenas acionam o agente; o backend do site não gera conteúdo. Não há revisão humana obrigatória. Ollama está fora do escopo operacional atual; o serviço compartilhado utiliza os provedores em nuvem configurados em `FALLBACK_ORDER`.
+O agente Python gera, valida e envia receitas e dicas pela API Chocolícia. Os workflows apenas acionam o agente; o backend do site não gera conteúdo em paralelo. A validação automática é responsabilidade do agente. Nesta etapa, os workflows operam somente no Preview e enviam rascunhos; publicação e Production permanecem fora desta validação.
