@@ -12,7 +12,6 @@ o payload e não faz rede. O transporte é injetável para testes.
 from __future__ import annotations
 
 import hashlib
-import base64
 import json
 import logging
 import os
@@ -328,32 +327,6 @@ class ClienteSite:
 
     # ---- escrita -------------------------------------------------------------------
 
-    def upload_imagem(self, conteudo: bytes, *, content_type: str, alt: str, nome: str) -> str:
-        """Envia bytes validados ao storage público do site e devolve URL HTTPS."""
-        if not conteudo:
-            raise ContratoInvalido([{"campo": "imagem", "detalhe": "conteúdo vazio"}])
-        if not content_type.startswith("image/"):
-            raise ContratoInvalido([{"campo": "contentType", "detalhe": "tipo de imagem inválido"}])
-        token = self._token_para("draft")
-        chave = hashlib.sha256(b"image|" + hashlib.sha256(conteudo).digest()).hexdigest()
-        corpo = {
-            "fileName": nome[:180], "contentType": content_type,
-            "dataBase64": base64.b64encode(conteudo).decode("ascii"),
-            "alt": alt[:180],
-        }
-        if self.dry_run:
-            return "https://dry-run.invalid/images/" + chave
-        resp, ids = self._requisitar("POST", "/api/uploads", token=token, corpo=corpo, chave=chave)
-        self._levantar(resp, ids)
-        try:
-            dados = resp.json()
-        except Exception:
-            raise ErroSite("resposta de upload sem JSON válido", http_status=resp.status_code, request_id=ids[-1]) from None
-        url = dados.get("url") if isinstance(dados, dict) else None
-        if not isinstance(url, str) or not url.startswith("https://"):
-            raise ErroSite("upload não devolveu URL HTTPS pública", http_status=resp.status_code, request_id=ids[-1])
-        return url
-
     def criar_receita(
         self, payload: dict | ReceitaV1, *, run_id: str,
         idempotency_key: Optional[str] = None,
@@ -508,9 +481,10 @@ class ClienteSite:
         except ValidationError as exc:
             raise ContratoInvalido([{"campo": ".".join(map(str, e["loc"])), "detalhe": e["msg"]} for e in exc.errors()]) from None
         corpo = validado.model_dump(mode="json", exclude_none=True)
-        topic_slug = validado.generationMeta.topic_slug
+        topic_slug = validado.generationMeta.get("topic_slug") or validado.agentTopicSlug or "receita"
         token = self._token_para(validado.status)  # falha antes de qualquer rede
-        chave = chave_idempotencia(content_type, topic_slug, run_id)
+        # O backend usa a chave no JSON (agentIdempotencyKey); o header é apenas redundante.
+        chave = validado.agentIdempotencyKey
 
         if self.dry_run:
             return RespostaCriacao(
