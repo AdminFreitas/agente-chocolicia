@@ -24,6 +24,8 @@ from typing import Optional, Sequence
 
 from pydantic import ValidationError
 
+from integration.content import SUBCATEGORIA_CATEGORIA
+
 from agente_receitas.agents.pesquisador import VOCABULARIO_FLAGS
 from agente_receitas.integration.cliente_site import ContratoInvalido
 from agente_receitas.integration.contratos import ReceitaLegada, ReceitaV1
@@ -122,12 +124,9 @@ def montar_payload_receita(
     flags = list(ficha.get("tecnica_flags") or [])
     modelo_ia = "/".join(x for x in (modelo.get("provedor"), modelo.get("modelo")) if x)[:120] or "nao-informado"
 
-    subcategory_slug = pauta["subcategoria"]
-    category = pauta.get("categoria")
-    categorias_validas = {
-        "Bolos", "Brigadeiros e docinhos", "Tortas", "Sobremesas",
-        "Chocolates", "Festas e buffet", "Datas especiais",
-    }
+    subcategory_slug = pauta.get("subcategoria") or pauta.get("subcategorySlug")
+    category = pauta.get("categoria") or SUBCATEGORIA_CATEGORIA.get(str(subcategory_slug or ""))
+    categorias_validas = set(SUBCATEGORIA_CATEGORIA.values())
     if category not in categorias_validas:
         raise ContratoInvalido([{"campo": "category", "detalhe": "categoria deve corresponder à taxonomia de shared/recipes.ts"}])
     image_url = cover_image_url or (cover or {}).get("sourceImageUrl")
