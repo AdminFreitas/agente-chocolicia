@@ -4,7 +4,7 @@
 
 ## Objetivo e responsabilidade
 
-O repositório `agente-chocolicia` contém o agente responsável por planejar, pesquisar, criar, validar e publicar automaticamente receitas e conteúdos culinários da Chocolícia.
+O repositório `agente-chocolicia` contém o agente responsável por gerar, validar e enviar receitas e dicas culinárias da Chocolícia.
 
 **Quem gera o conteúdo é o agente.** O backend do site recebe, armazena e apresenta o conteúdo; não substitui o agente nem executa uma segunda geração paralela. O agente envia o conteúdo ao site pela API. Não grava diretamente no banco Neon do site.
 
@@ -14,9 +14,7 @@ A publicação automática faz parte do funcionamento esperado. Não existe etap
 
 O agente produz:
 - receitas;
-- dicas culinárias;
-- técnicas de preparo;
-- matérias e conteúdos educativos relacionados à culinária e confeitaria.
+- dicas culinárias.
 
 Não produz notícias, artigos de tecnologia, feeds RSS de tecnologia ou pautas de programação, cibersegurança, cloud e assuntos semelhantes.
 
@@ -46,7 +44,7 @@ Uma falha de qualidade culinária ou de estrutura pode impedir o envio até que 
 
 ## Arquitetura de execução
 
-1. Um ponto de entrada do agente coordena receitas e conteúdos educativos.
+1. Os pontos de entrada do agente coordenam receitas e dicas por fluxos separados.
 2. Os módulos de pauta, pesquisa culinária, geração, validação, SEO e imagem são reutilizáveis e compartilhados quando apropriado.
 3. Um serviço de IA central controla a ordem de provedores e registra o provedor e modelo efetivamente utilizados.
 4. O agente publica pelo cliente/API oficial da Chocolícia.
@@ -57,7 +55,7 @@ O Ollama está temporariamente fora do escopo operacional. Não é requisito par
 
 ## Limites operacionais desta etapa
 
-As alterações devem permanecer na branch `fix/gemini-client-lifecycle`. Não tocar em `main`, não fazer merge, não executar testes, workflows, geração ou publicação real, migrações ou deploy. Essas ações dependem de autorização posterior do responsável pelo projeto.
+As alterações devem permanecer na branch `fix/gemini-client-lifecycle`. Testes unitários automatizados da PR podem ser executados para validar as correções. Não fazer merge, não executar geração ou publicação real, não alterar Neon, não aplicar migrações e não fazer deploy sem autorização explícita do responsável pelo projeto.
 
 
 ## Execução e publicação
