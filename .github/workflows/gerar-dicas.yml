@@ -58,11 +58,8 @@ jobs:
       AGENT_PHASE: "1"
 
       # --- Site (o agente só fala com o site por API) ---
-      SITE_BASE_URL_PROD: ${{ vars.SITE_BASE_URL }}
       SITE_BASE_URL_PREVIEW: https://chocolicia-git-fix-neon-tips-335ad2-chocoliciaartedosdoces-9565.vercel.app
-      SITE_TOKEN_DRAFT_PROD: ${{ secrets.SITE_TOKEN_DRAFT }}
       SITE_TOKEN_DRAFT_PREVIEW: ${{ secrets.SITE_TOKEN_DRAFT_PREVIEW }}
-      SITE_TOKEN_PUBLISH_PROD: ${{ secrets.SITE_TOKEN_PUBLISH }}
       SITE_TOKEN_PUBLISH_PREVIEW: ${{ secrets.SITE_TOKEN_PUBLISH_PREVIEW }}
 
       # --- Provedores de IA (somente os da lista de modelos aprovados) ---
@@ -111,13 +108,8 @@ jobs:
           set -euo pipefail
           export VERCEL_TRUSTED_OIDC_TOKEN="${{ steps.vercel-oidc.outputs.token }}"
 
-          if [ "${TARGET}" = "preview" ]; then
-            export SITE_BASE_URL="${SITE_BASE_URL_PREVIEW}"
-            export SITE_TOKEN_DRAFT="${SITE_TOKEN_DRAFT_PREVIEW}"
-          else
-            export SITE_BASE_URL="${SITE_BASE_URL_PROD}"
-            export SITE_TOKEN_DRAFT="${SITE_TOKEN_DRAFT_PROD}"
-          fi
+          export SITE_BASE_URL="${SITE_BASE_URL_PREVIEW}"
+          export SITE_TOKEN_DRAFT="${SITE_TOKEN_DRAFT_PREVIEW}"
 
           if [ -z "${SITE_BASE_URL}" ]; then
             echo "::error::SITE_BASE_URL do ambiente escolhido não está configurada."
