@@ -9,7 +9,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 
@@ -62,12 +62,12 @@ class ReceitaV1(_Estrito):
     excerpt: str = Field(min_length=20, max_length=160)
     category: RecipeCategory
     subcategorySlug: Optional[str] = Field(default=None, min_length=1, max_length=120, pattern=SLUG_RE)
-    tags: list[str] = Field(default_factory=list, max_length=12)
+    tags: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default_factory=list, max_length=12)
     coverImageUrl: AnyHttpUrl
     coverImageAlt: str = Field(min_length=8, max_length=240)
     ingredients: list[SecaoIngredientesV1] = Field(min_length=1, max_length=20)
     steps: list[PassoV1] = Field(min_length=2, max_length=30)
-    tips: list[str] = Field(default_factory=list, max_length=12)
+    tips: list[Annotated[str, Field(min_length=1, max_length=1000)]] = Field(default_factory=list, max_length=12)
     storageNotes: str = Field(default="", max_length=3000)
     faq: list[FaqV1] = Field(default_factory=list, max_length=12)
     prepTimeMin: int = Field(ge=1, le=1440)
