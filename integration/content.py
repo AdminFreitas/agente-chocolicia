@@ -8,6 +8,8 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
+from agente_receitas.services.image_providers.licencas import classificar_licenca
+
 
 PROMPT_BASE = """Você é redator culinário da Chocolícia. Escreva em português do Brasil,
 com tom acolhedor, direto, preciso e natural. Evite clichês de IA, introduções
@@ -78,10 +80,20 @@ def _validate_cover(cover: dict[str, Any] | None) -> dict[str, Any]:
         )
     required = ("provider", "sourceImageUrl", "sourcePageUrl", "author", "license", "attributionText")
     if not all(isinstance(cover.get(key), str) and cover[key].strip() for key in required):
-        raise ValueError("Capa stock exige provider, URLs, autor, licença e crédito verificados.")
+        raise ValueError("Capa stock exige provider, URLs, autor, licença e crédito.")
+    provider = cover["provider"].strip().lower()
+    if provider not in {"pixabay", "pexels", "openverse", "wikimedia"}:
+        raise ValueError(f"Provedor de imagem não permitido: {provider}.")
     if not cover["sourceImageUrl"].startswith("https://") or not cover["sourcePageUrl"].startswith("https://"):
         raise ValueError("A imagem e a página de origem precisam usar HTTPS.")
-    return {key: str(cover[key]).strip() for key in required}
+    license_result = classificar_licenca(provider, cover["license"], cover.get("licenseUrl"))
+    if not license_result.aceita:
+        raise ValueError(f"Licença de imagem recusada: {license_result.motivo}.")
+    result = {key: str(cover[key]).strip() for key in required}
+    result["provider"] = provider
+    if cover.get("licenseUrl"):
+        result["licenseUrl"] = str(cover["licenseUrl"]).strip()
+    return result
 
 
 def build_payload(
