@@ -506,7 +506,14 @@ class ClienteSite:
             break
 
         if resp.status_code == 409:
-            return self._confirmar_apos_409(content_type, topic_slug, run_id, todos_ids, resp)
+            codigo, mensagem, detalhes = self._erro_do_corpo(resp)
+            raise ConflitoDeSlug(
+                mensagem or "conflito de slug ou de idempotência; não houve reenvio",
+                codigo=codigo or "unique_conflict",
+                http_status=409,
+                detalhes=detalhes,
+                request_id=todos_ids[-1],
+            )
         self._levantar(resp, todos_ids)
         try:
             dados = resp.json()
