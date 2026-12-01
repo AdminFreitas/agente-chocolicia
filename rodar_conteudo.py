@@ -38,7 +38,7 @@ def _json_da_resposta(texto: str) -> dict:
 
 def run(args: argparse.Namespace) -> dict:
     load_dotenv()
-    run_id = str(uuid.uuid4())
+    run_id = os.getenv("GITHUB_RUN_ID", "").strip() or str(uuid.uuid4())
     output_dir = Path("output")
     output_dir.mkdir(parents=True, exist_ok=True)
     result_path = output_dir / f"{run_id}.json"
