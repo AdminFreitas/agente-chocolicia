@@ -120,12 +120,8 @@ def to_site_recipe_payload(payload: dict) -> dict:
     body = {key: payload[key] for key in SITE_RECIPE_FIELDS if key in payload}
     body["category"] = category_for_subcategory(payload.get("subcategorySlug"))
     body["coverImageUrl"] = image_url
-    # O handler do site exige a chave no JSON; o header sozinho não é suficiente.
+    # O crédito não tem campo dedicado no schema do site; preserva em generationMeta.
     meta = payload.get("generationMeta") or {}
-    run_id = str(meta.get("run_id") or "")
-    topic_slug = str(meta.get("topic_slug") or payload.get("subcategorySlug") or "receita")
-    body["agentIdempotencyKey"] = hashlib.sha256(f"recipe|{topic_slug}|{run_id}".encode("utf-8")).hexdigest()
-    # O site não tem campo dedicado para crédito; preserva a atribuição em generationMeta.
     body["generationMeta"] = {**meta, "cover": cover}
     return body
 
@@ -167,10 +163,15 @@ def post_content(payload: dict, tipo: str, topic_slug: str) -> dict:
     status = payload.get("status", "draft")
     token = select_token(status)
     body = to_site_recipe_payload(payload)
+    meta = payload.get("generationMeta") or {}
+    run_id = str(meta.get("run_id") or os.getenv("GITHUB_RUN_ID") or uuid.uuid4())
+    chave = hashlib.sha256(f"recipe|{topic_slug}|{run_id}".encode("utf-8")).hexdigest()
+    # O handler do site exige a chave no JSON; o header sozinho não é suficiente.
+    body["agentIdempotencyKey"] = chave
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
-        "Idempotency-Key": body["agentIdempotencyKey"],
+        "Idempotency-Key": chave,
         "X-Request-Id": str(uuid.uuid4()),
     }
     # Token OIDC efêmero do GitHub Actions para Trusted Sources da Vercel.
