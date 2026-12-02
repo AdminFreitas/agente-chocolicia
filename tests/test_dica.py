@@ -11,12 +11,31 @@ from unittest.mock import patch
 
 from pipeline import gerar_dica
 
-CORPO = "## Dica prática\n\n" + ("Trabalhe em pequenas etapas e observe a textura antes de avançar. " * 14)
-TEXTO = (
-    "TITULO: Como acertar o ponto do brigadeiro\n"
-    "RESUMO: Veja como reconhecer a textura correta do brigadeiro durante o preparo.\n"
-    "TEMPO_LEITURA: 4 min\n===CORPO===\n" + CORPO
-)
+CORPO = """## Por que observar o ponto
+
+O brigadeiro muda de consistência durante o cozimento. A massa precisa ser mexida por inteiro, inclusive nas laterais e no fundo da panela, para aquecer de maneira uniforme. O sinal mais confiável é a combinação entre textura, brilho e comportamento da massa ao passar a espátula. Não dependa apenas de um tempo fixo, porque a panela, a chama e a quantidade preparada alteram o resultado.
+
+## Como conduzir o preparo
+
+1. Separe os ingredientes e escolha uma panela de fundo grosso, que distribui melhor o calor.
+2. Misture os ingredientes antes de levar ao fogo, até não restarem partes secas ou concentradas.
+3. Cozinhe em fogo baixo a médio, mexendo continuamente e raspando o fundo e as laterais.
+4. Observe a massa: ela deve engrossar de forma gradual e cair da espátula em uma faixa contínua.
+5. Desligue o fogo quando atingir o ponto adequado para a finalidade. O ponto de enrolar é mais firme do que o usado para recheios.
+
+## Erros que prejudicam a textura
+
+- Fogo muito alto pode queimar o fundo antes de a mistura engrossar por igual.
+- Parar de mexer favorece pontos de superaquecimento e grumos.
+- Cozinhar além do necessário deixa a massa firme depois de fria; para recheio, interrompa antes.
+- Colocar a massa quente em recipiente fundo retarda o resfriamento. Espalhe em camada uniforme e proteja a superfície.
+
+## Como confirmar o resultado
+
+Para enrolar, espere a massa esfriar completamente e verifique se ela mantém o formato ao ser modelada com as mãos untadas. Para rechear, a textura deve continuar cremosa e espalhável depois do resfriamento. Ajuste o ponto à aplicação e registre o resultado para repetir o processo com a mesma panela e quantidade.
+
+A prática melhora quando você observa a massa em vez de confiar apenas no relógio. Anote a quantidade, o tipo de panela e o ponto final que funcionou para a sua receita.
+"""
 META = {"texto": TEXTO, "provedor": "gemini", "modelo": "gemini-3.8-flash", "tempo_ms": 0}
 COVER = {
     "mode": "stock",
@@ -106,13 +125,12 @@ class DicaFlowTests(unittest.TestCase):
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("preparo", dry_run=True)
 
-    def test_dica_sem_capa_nao_inclui_campos_de_capa(self):
-        with patch.dict(os.environ, {"CHOCOLICIA_COVER_JSON": ""}, clear=False):
+    def test_dica_sem_capa_e_rejeitada_antes_da_publicacao(self):
+        with patch.dict(os.environ, {"CHOCOLICIA_COVER_JSON": "", "PEXELS_API_KEY": "", "PIXABAY_API_KEY": ""}, clear=False):
             with patch.object(gerar_dica, "ClienteSite") as cliente:
-                result = gerar_dica.gerar_dica("preparo", dry_run=True)
+                with self.assertRaises(gerar_dica.DicaInvalida):
+                    gerar_dica.gerar_dica("preparo", dry_run=True)
         cliente.assert_not_called()
-        self.assertNotIn("coverImageUrl", result["payload"])
-        self.assertNotIn("coverImageAlt", result["payload"])
 
 
 if __name__ == "__main__":
