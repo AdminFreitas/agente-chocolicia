@@ -195,15 +195,29 @@ def _erro_transitorio(exc: Exception) -> bool:
 
 
 def _gerar_texto_com_metadados(
-    tarefa: str, prompt: str, tentativas_por_provedor: int = 2
+    tarefa: str,
+    prompt: str,
+    tentativas_por_provedor: int = 2,
+    familia_excluida: str | None = None,
 ) -> dict:
     modelos = _ordenar_modelos_por_fallback(_modelos_aprovados(tarefa))
+    if familia_excluida:
+        modelos = [
+            item for item in modelos
+            if str(item.get("familia", "")).strip() != familia_excluida
+        ]
     if not modelos:
-        raise ModeloNaoAprovado(f"Nenhum modelo aprovado para a tarefa '{tarefa}'")
+        detalhe = (
+            f" de família diferente de '{familia_excluida}'"
+            if familia_excluida else ""
+        )
+        raise ModeloNaoAprovado(
+            f"Nenhum modelo aprovado{detalhe} para a tarefa '{tarefa}'"
+        )
 
     erros: list[str] = []
     inicio_total = time.monotonic()
-    for indice, item in enumerate(modelos):
+    for item in modelos:
         provedor = str(item.get("provedor", "")).lower()
         chave = _chave_provedor(provedor)
         if not chave:
@@ -211,10 +225,15 @@ def _gerar_texto_com_metadados(
             continue
 
         modelo = _modelo_resolvido(item)
+        familia = str(item.get("familia", "")).strip()
         if not modelo:
             raise ModeloNaoAprovado(f"Modelo aprovado sem identificador para {provedor}")
+        if not familia:
+            raise ModeloNaoAprovado(
+                f"Modelo aprovado sem família identificada para {provedor}"
+            )
 
-        for tentativa in range(max(1, tentativas_por_provedor)):
+        for _ in range(max(1, tentativas_por_provedor)):
             try:
                 CONTADORES["requisicoes"] += 1
                 texto = _chamar_provedor(item, prompt)
@@ -226,6 +245,7 @@ def _gerar_texto_com_metadados(
                     "texto": texto,
                     "provedor": provedor,
                     "modelo": modelo,
+                    "familia": familia,
                     "tempo_ms": int((time.monotonic() - inicio_total) * 1000),
                 }
             except ModeloNaoAprovado:
@@ -237,8 +257,6 @@ def _gerar_texto_com_metadados(
                         f"{provedor}: erro de autenticação/configuração"
                         + (f" HTTP {code}" if code else "")
                     )
-                    # Credencial ou modelo inválido neste provedor não deve
-                    # impedir a tentativa do próximo provedor aprovado.
                     break
                 if not _erro_transitorio(exc):
                     raise RuntimeError(
@@ -255,20 +273,31 @@ def _gerar_texto_com_metadados(
         + "; ".join(erros)
     )
 
-
 def gerar_texto(
-    tarefa: str, prompt: str | None = None, tentativas_por_provedor: int = 2
+    tarefa: str,
+    prompt: str | None = None,
+    tentativas_por_provedor: int = 2,
+    *,
+    familia_excluida: str | None = None,
 ) -> str:
     if prompt is None:
         prompt = tarefa
         tarefa = "criacao"
-    return _gerar_texto_com_metadados(tarefa, prompt, tentativas_por_provedor)["texto"]
+    return _gerar_texto_com_metadados(
+        tarefa, prompt, tentativas_por_provedor, familia_excluida
+    )["texto"]
 
 
 def gerar_texto_com_metadados(
-    tarefa: str, prompt: str | None = None, tentativas_por_provedor: int = 2
+    tarefa: str,
+    prompt: str | None = None,
+    tentativas_por_provedor: int = 2,
+    *,
+    familia_excluida: str | None = None,
 ) -> dict:
     if prompt is None:
         prompt = tarefa
         tarefa = "criacao"
-    return _gerar_texto_com_metadados(tarefa, prompt, tentativas_por_provedor)
+    return _gerar_texto_com_metadados(
+        tarefa, prompt, tentativas_por_provedor, familia_excluida
+    )
