@@ -2,6 +2,9 @@ name: Gerar receita (Agente Chocolícia)
 
 # O agente gera, valida e publica receitas diretamente pela API do site Production.
 on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/gerar-receitas.yml]
   schedule:
     - cron: "0 11 * * *"
   workflow_dispatch:
