@@ -75,6 +75,23 @@ jobs:
         if: always()
         shell: bash
         run: |
+          {
+            echo "## Execução de geração de dica"
+            echo "- Evento: \`$GITHUB_EVENT_NAME\`"
+            echo "- Run ID: \`$GITHUB_RUN_ID\`"
+            echo "- Commit: \`$GITHUB_SHA\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -f output/resumo-execucao.md ]; then
-            cat output/resumo-execucao.md >> "$GITHUB_STEP_SUMMARY"
+            tee -a "$GITHUB_STEP_SUMMARY" < output/resumo-execucao.md
+          else
+            echo "O pipeline não produziu resumo de execução." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Arquivar resumo da execução
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resumo-dica-${{ github.run_id }}
+          path: output/resumo-execucao.md
+          if-no-files-found: warn
+          retention-days: 30
