@@ -41,6 +41,11 @@ TEXTO = (
     "RESUMO: Aprenda a reconhecer o ponto do brigadeiro, controlar o fogo e evitar uma massa mole ou açucarada para conseguir doces com textura uniforme.\\n"
     "TEMPO_LEITURA: 4 min\\n===CORPO===\\n" + CORPO
 )
+TEXTO = (
+    "TITULO: Como acertar o ponto do brigadeiro\\n"
+    "RESUMO: Aprenda a reconhecer o ponto do brigadeiro, controlar o fogo e evitar uma massa mole ou açucarada para conseguir doces com textura uniforme.\\n"
+    "TEMPO_LEITURA: 4 min\\n===CORPO===\\n" + CORPO
+)
 META = {"texto": TEXTO, "provedor": "gemini", "modelo": "gemini-3.8-flash", "tempo_ms": 0}
 COVER = {
     "mode": "stock",
