@@ -233,7 +233,7 @@ class DicaFlowTests(unittest.TestCase):
     def test_conteudo_curto_e_rejeitado(self):
         resposta_curta = {
             **META,
-            "texto": "TITULO: Dica curta\\nRESUMO: Texto curto.\\nTEMPO_LEITURA: 1 min\\n===CORPO===\\nSó uma frase.",
+            "texto": "TITULO: Dica curta\nRESUMO: Texto curto.\nTEMPO_LEITURA: 1 min\n===CORPO===\nSó uma frase.",
         }
         self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: resposta_curta if tarefa == "criacao" else REVIEW
         with self.assertRaises(gerar_dica.DicaInvalida):
