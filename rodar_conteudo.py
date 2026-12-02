@@ -89,6 +89,7 @@ def run(args: argparse.Namespace) -> dict:
                 fase=int(os.getenv("AGENT_PHASE", "0")),
                 contract_version=os.getenv("CONTRACT_VERSION", "1"),
                 dry_run=False,
+                allow_production=os.getenv("TARGET", "").strip().lower() == "producao",
                 contract="v1",
             )
             result["site_response"] = cliente.criar_receita(payload, run_id=run_id).__dict__
