@@ -114,6 +114,53 @@ def _validar_arquivo_capa(url: str, provedor) -> dict:
 
 def _cover_image_data(titulo: str, topico: str) -> dict:
     """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
+    bruto = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
+    if bruto:
+        try:
+            cover = json.loads(bruto)
+        except ValueError as exc:
+            raise DicaInvalida("CHOCOLICIA_COVER_JSON não contém JSON válido.") from exc
+        if not isinstance(cover, dict) or cover.get("mode") != "stock":
+            raise DicaInvalida("A capa configurada precisa usar mode=stock.")
+        provider_name = str(cover.get("provider") or "").strip().lower()
+        if provider_name == "pexels":
+            provedor = PexelsProvider()
+            source_domain = "pexels.com"
+        elif provider_name == "pixabay":
+            provedor = PixabayProvider()
+            source_domain = "pixabay.com"
+        else:
+            raise DicaInvalida("O provedor de capa deve ser Pexels ou Pixabay.")
+        required = ("sourceImageUrl", "sourcePageUrl", "author", "license", "attributionText")
+        if not all(isinstance(cover.get(key), str) and cover[key].strip() for key in required):
+            raise DicaInvalida("A capa configurada precisa incluir URL, página de origem, autor, licença e crédito.")
+        image_url = cover["sourceImageUrl"].strip()
+        page_url = cover["sourcePageUrl"].strip()
+        image = urlparse(image_url)
+        page = urlparse(page_url)
+        if image.scheme != "https" or not _dominio_corresponde(image.hostname, tuple(provedor.IMAGE_HOSTS)):
+            raise DicaInvalida("A URL da imagem precisa ser HTTPS e pertencer ao host oficial do provedor.")
+        if page.scheme != "https" or not _dominio_corresponde(page.hostname, (source_domain,)):
+            raise DicaInvalida("A página de origem não corresponde ao provedor declarado.")
+        licenca = classificar_licenca(provider_name, cover["license"], cover.get("licenseUrl"))
+        if not licenca.aceita:
+            raise DicaInvalida("Licença de capa recusada: " + licenca.motivo)
+        arquivo = _validar_arquivo_capa(image_url, provedor)
+        return {
+            "url": image_url,
+            "alt": _recortar(str(cover.get("alt") or f"Imagem de apoio para a dica: {titulo}"), 240),
+            "provenance": {
+                "provider": provider_name,
+                "providerImageId": cover.get("providerImageId", ""),
+                "sourcePageUrl": page_url,
+                "author": cover["author"].strip(),
+                "authorUrl": cover.get("authorUrl", ""),
+                "license": cover["license"],
+                "licenseUrl": cover.get("licenseUrl", ""),
+                "attributionText": cover["attributionText"].strip(),
+                "verifiedFile": arquivo,
+            },
+        }
     termos = {
         "preparo": "chocolate confectionery preparation",
         "montagem-e-apresentacao": "chocolate dessert presentation pastry",
