@@ -476,11 +476,11 @@ def main() -> int:
     except Exception as exc:
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         (OUTPUT_DIR / "resumo-execucao.md").write_text(
-            "# Execução de dica — Chocolícia\\n\\n"
-            f"- **Resultado:** falha\\n"
-            f"- **Destino:** {args.target}\\n"
-            f"- **Etapa:** geração, validação editorial, imagem ou publicação\\n"
-            f"- **Motivo:** {type(exc).__name__}: {str(exc)[:1200]}\\n",
+            "# Execução de dica — Chocolícia\n\n"
+            f"- **Resultado:** falha\n"
+            f"- **Destino:** {args.target}\n"
+            f"- **Etapa:** geração, validação editorial, imagem ou publicação\n"
+            f"- **Motivo:** {type(exc).__name__}: {str(exc)[:1200]}\n",
             encoding="utf-8",
         )
         raise
@@ -512,7 +512,7 @@ def main() -> int:
         f"- **Dry run:** {args.dry_run}",
     ]
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    (OUTPUT_DIR / "resumo-execucao.md").write_text("\\n".join(resumo) + "\\n", encoding="utf-8")
+    (OUTPUT_DIR / "resumo-execucao.md").write_text("\n".join(resumo) + "\n", encoding="utf-8")
     print(json.dumps(resultado, ensure_ascii=False, indent=2))
     return 0
 
