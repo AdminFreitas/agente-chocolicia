@@ -471,7 +471,48 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
-    resultado = gerar_dica(args.assunto, args.target, args.dry_run, args.publish)
+    try:
+        resultado = gerar_dica(args.assunto, args.target, args.dry_run, args.publish)
+    except Exception as exc:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        (OUTPUT_DIR / "resumo-execucao.md").write_text(
+            "# Execução de dica — Chocolícia\\n\\n"
+            f"- **Resultado:** falha\\n"
+            f"- **Destino:** {args.target}\\n"
+            f"- **Etapa:** geração, validação editorial, imagem ou publicação\\n"
+            f"- **Motivo:** {type(exc).__name__}: {str(exc)[:1200]}\\n",
+            encoding="utf-8",
+        )
+        raise
+
+    payload = resultado["payload"]
+    editorial = payload.get("generationMeta", {}).get("editorial", {})
+    review = editorial.get("review", {})
+    cover = payload.get("generationMeta", {}).get("cover", {})
+    site = resultado.get("site", {})
+    resumo = [
+        "# Execução de dica — Chocolícia",
+        "",
+        f"- **Resultado:** {'publicada' if site.get('status') == 'published' else 'concluída'}",
+        f"- **Destino:** {args.target}",
+        f"- **Dica:** {payload.get('title', '')}",
+        f"- **Slug:** {payload.get('slug', '')}",
+        f"- **Tópico:** {payload.get('topicSlug', '')}",
+        f"- **Status enviado:** {payload.get('status', '')}",
+        f"- **Revisão editorial:** {'aprovada' if review.get('approved') is True else 'não aprovada'}",
+        f"- **Modelo revisor:** {review.get('provider', '')} / {review.get('model', '')}",
+        f"- **Família geradora:** {review.get('generatorFamily', '')}",
+        f"- **Família revisora:** {review.get('family', '')}",
+        f"- **Provedor da capa:** {cover.get('provider', '')}",
+        f"- **Licença da capa:** {cover.get('license', '')}",
+        f"- **Crédito da capa:** {cover.get('attributionText', '')}",
+        f"- **API:** HTTP {site.get('http_status', '')}",
+        f"- **ID no site:** {site.get('id', '')}",
+        f"- **Resposta idempotente:** {site.get('idempotent', '')}",
+        f"- **Dry run:** {args.dry_run}",
+    ]
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUTPUT_DIR / "resumo-execucao.md").write_text("\\n".join(resumo) + "\\n", encoding="utf-8")
     print(json.dumps(resultado, ensure_ascii=False, indent=2))
     return 0
 
