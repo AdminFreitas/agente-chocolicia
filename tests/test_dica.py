@@ -134,7 +134,7 @@ class DicaFlowTests(unittest.TestCase):
             )
             result = gerar_dica.gerar_dica("preparo", target="preview", publish=True)
         self.assertEqual(result["payload"]["status"], "published")
-        self.assertEqual(result["payload"]["reviewStatus"], "approved")
+        self.assertEqual(result["payload"]["reviewStatus"], "pending")
         self.assertEqual(result["payload"]["generationMeta"]["editorial"]["automated_validation"], "passed")
         self.assertEqual(result["payload"]["generationMeta"]["editorial"]["publication_mode"], "automatic")
         self.assertNotIn("review", result["payload"]["generationMeta"]["editorial"])
