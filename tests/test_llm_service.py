@@ -54,8 +54,8 @@ def test_fallback_transitorio_informa_provedor_que_respondeu(monkeypatch):
 
 def test_erro_de_autenticacao_tenta_proximo_provedor(monkeypatch):
     aprovados = [
-        {"provedor": "gemini", "modelo": "gemini-primary"},
-        {"provedor": "groq", "modelo": "groq-fallback"},
+        {"provedor": "gemini", "modelo": "gemini-primary", "familia": "google-gemini"},
+        {"provedor": "groq", "modelo": "groq-fallback", "familia": "openai-gpt-oss"},
     ]
     monkeypatch.setattr(llm, "_modelos_aprovados", lambda tarefa: aprovados)
     monkeypatch.setattr(llm, "_ordenar_modelos_por_fallback", lambda modelos: modelos)
