@@ -32,8 +32,8 @@ class ProvedorHttpError(Exception):
 
 def test_fallback_transitorio_informa_provedor_que_respondeu(monkeypatch):
     aprovados = [
-        {"provedor": "gemini", "modelo": "gemini-primary"},
-        {"provedor": "groq", "modelo": "groq-fallback"},
+        {"provedor": "gemini", "modelo": "gemini-primary", "familia": "google-gemini"},
+        {"provedor": "groq", "modelo": "groq-fallback", "familia": "openai-gpt-oss"},
     ]
     monkeypatch.setattr(llm, "_modelos_aprovados", lambda tarefa: aprovados)
     monkeypatch.setattr(llm, "_ordenar_modelos_por_fallback", lambda modelos: modelos)
@@ -89,3 +89,43 @@ def test_chave_ausente_do_primario_usa_proximo_provedor(monkeypatch):
 
     assert resultado["texto"] == "resposta do Groq"
     assert resultado["provedor"] == "groq"
+
+
+def test_revisao_exclui_familia_do_modelo_gerador(monkeypatch):
+    aprovados = [
+        {"provedor": "gemini", "modelo": "gemini-review", "familia": "google-gemini"},
+        {"provedor": "groq", "modelo": "groq-review", "familia": "openai-gpt-oss"},
+        {"provedor": "openrouter", "modelo": "openrouter-review", "familia": "meta-llama-3.3"},
+    ]
+    chamadas = []
+    monkeypatch.setattr(llm, "_modelos_aprovados", lambda tarefa: aprovados)
+    monkeypatch.setattr(llm, "_ordenar_modelos_por_fallback", lambda modelos: modelos)
+    monkeypatch.setattr(llm, "_chave_provedor", lambda provedor: "chave-teste")
+
+    def chamar(item, prompt):
+        chamadas.append(item)
+        return "parecer"
+
+    monkeypatch.setattr(llm, "_chamar_provedor", chamar)
+    resultado = llm.gerar_texto_com_metadados(
+        "revisao",
+        "avaliar dica",
+        familia_excluida="google-gemini",
+    )
+
+    assert resultado["familia"] == "openai-gpt-oss"
+    assert resultado["provedor"] == "groq"
+    assert all(item["familia"] != "google-gemini" for item in chamadas)
+
+
+def test_falha_fechada_quando_nao_existe_familia_independente(monkeypatch):
+    aprovados = [
+        {"provedor": "gemini", "modelo": "gemini-review", "familia": "google-gemini"},
+    ]
+    monkeypatch.setattr(llm, "_modelos_aprovados", lambda tarefa: aprovados)
+    with pytest.raises(llm.ModeloNaoAprovado, match="família diferente"):
+        llm.gerar_texto_com_metadados(
+            "revisao",
+            "avaliar dica",
+            familia_excluida="google-gemini",
+        )
