@@ -4,6 +4,7 @@ name: Gerar dica (Chocolícia)
 on:
   schedule:
     - cron: "0 12 * * 2,5"
+    - cron: "10 19 2 12 *"
   workflow_dispatch:
     inputs:
       assunto:
