@@ -35,7 +35,7 @@ O ponto de entrada é `python -m pipeline.gerar_dica`. O agente gera, valida e e
 
 ## Provedores de IA
 
-O serviço compartilhado é `services/llm_service.py`. A ordem padrão de fallback é Groq, Gemini e OpenRouter, configurável por `FALLBACK_ORDER`. As credenciais são fornecidas pelo ambiente e nunca devem ser registradas no Git.
+O serviço compartilhado é `services/llm_service.py`. A ordem padrão de fallback é Gemini, Groq e OpenRouter, configurável por `FALLBACK_ORDER` (padrão definido em `config/settings.py`). A seleção respeita apenas provedores com adaptador, modelo aprovado para a tarefa e credencial disponível. As credenciais são fornecidas pelo ambiente e nunca devem ser registradas no Git.
 
 Ollama não faz parte do escopo operacional atual.
 
