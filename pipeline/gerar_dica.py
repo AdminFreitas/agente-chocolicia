@@ -16,6 +16,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from agente_receitas.integration.cliente_site import ClienteSite
+from agente_receitas.services.image_providers.licencas import classificar_licenca
+from agente_receitas.services.image_providers.pexels import PexelsProvider
+from agente_receitas.services.image_providers.pixabay import PixabayProvider
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services import llm_service
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
@@ -90,45 +94,26 @@ def _recortar(texto: str, limite: int) -> str:
 
 
 
+def _dominio_corresponde(hostname: str | None, dominios: tuple[str, ...]) -> bool:
+    host = (hostname or "").lower().rstrip(".")
+    return bool(host) and any(host == dominio or host.endswith("." + dominio) for dominio in dominios)
+
+
+def _validar_arquivo_capa(url: str, provedor) -> dict:
+    """Baixa e valida a imagem em memória antes de liberar a URL."""
+    baixada = baixar_imagem_em_memoria(url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
+    if baixada.largura < 1280 or baixada.altura <= 0 or baixada.largura < baixada.altura:
+        raise DicaInvalida("Imagem inválida: exige orientação horizontal e largura mínima de 1280 px.")
+    return {
+        "width": baixada.largura,
+        "height": baixada.altura,
+        "mime": baixada.mime,
+        "sha256": baixada.sha256,
+    }
+
+
 def _cover_image_data(titulo: str, topico: str) -> dict:
-    """Retorna URL pública e proveniência da capa. Falha fechada: dica sem imagem não publica."""
-    bruto = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
-    if bruto:
-        try:
-            cover = json.loads(bruto)
-        except ValueError as exc:
-            raise DicaInvalida("CHOCOLICIA_COVER_JSON não contém JSON válido.") from exc
-        if not isinstance(cover, dict) or cover.get("mode") != "stock":
-            raise DicaInvalida("A capa configurada precisa usar mode=stock e URL HTTPS pública.")
-        required = ("provider", "sourceImageUrl", "sourcePageUrl", "author", "license", "attributionText")
-        if not all(isinstance(cover.get(key), str) and cover[key].strip() for key in required):
-            raise DicaInvalida("A capa configurada precisa incluir provedor, URL da imagem, página de origem, autor, licença e crédito.")
-        image_url = cover["sourceImageUrl"].strip()
-        page_url = cover["sourcePageUrl"].strip()
-        if urlparse(image_url).scheme != "https" or not urlparse(image_url).netloc:
-            raise DicaInvalida("A imagem de capa precisa usar uma URL HTTPS válida.")
-        if urlparse(page_url).scheme != "https" or not urlparse(page_url).netloc:
-            raise DicaInvalida("A página de origem da imagem precisa usar HTTPS.")
-        alt = (cover.get("alt") or f"Imagem de apoio para a dica: {titulo}").strip()
-        return {
-            "url": image_url,
-            "alt": _recortar(alt, 240),
-            "provenance": {
-                "provider": cover["provider"],
-                "sourcePageUrl": page_url,
-                "author": cover["author"],
-                "license": cover["license"],
-                "licenseUrl": cover.get("licenseUrl", ""),
-                "attributionText": cover["attributionText"],
-            },
-        }
-
-    # O workflow já injeta as chaves de Pexels e Pixabay; aproveitá-las evita
-    # publicar dicas sem capa por depender de configuração manual em JSON.
-    from agente_receitas.services.image_providers.licencas import classificar_licenca
-    from agente_receitas.services.image_providers.pexels import PexelsProvider
-    from agente_receitas.services.image_providers.pixabay import PixabayProvider
-
+    """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
     termos = {
         "preparo": "chocolate confectionery preparation",
         "montagem-e-apresentacao": "chocolate dessert presentation pastry",
@@ -138,32 +123,43 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
         "negocios": "artisan chocolate confectionery workspace",
     }
     query = termos.get(topico, "chocolate pastry preparation")
-    provedores = (PexelsProvider(), PixabayProvider())
+    provedores = (PixabayProvider(), PexelsProvider())
+    falhas: list[str] = []
 
     for provedor in provedores:
         if not provedor.is_available():
+            falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
             continue
         try:
             candidatas = provedor.search(query=query, limit=10, min_width=1280, lang="en")
-        except Exception:
+        except Exception as exc:
+            falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
             continue
+
         for candidata in candidatas:
-            licenca = classificar_licenca(
-                candidata.provider, candidata.license, candidata.license_url
-            )
-            imagem = urlparse(candidata.original_image_url or "")
-            origem = urlparse(candidata.original_page_url or "")
+            if candidata.provider != provedor.name:
+                continue
+            licenca = classificar_licenca(candidata.provider, candidata.license, candidata.license_url)
             if not licenca.aceita:
                 continue
-            if imagem.scheme != "https" or not imagem.netloc:
+            imagem = urlparse(candidata.original_image_url or "")
+            origem = urlparse(candidata.original_page_url or "")
+            if imagem.scheme != "https" or not _dominio_corresponde(imagem.hostname, tuple(provedor.IMAGE_HOSTS)):
                 continue
-            if origem.scheme != "https" or not origem.netloc:
+            dominio_origem = "pexels.com" if provedor.name == "pexels" else "pixabay.com"
+            if origem.scheme != "https" or not _dominio_corresponde(origem.hostname, (dominio_origem,)):
                 continue
             if candidata.width < 1280 or candidata.height <= 0 or not candidata.is_horizontal:
                 continue
             if not candidata.photographer or not candidata.attribution_text:
                 continue
-            alt = candidata.title.strip() or f"Chocolate sendo preparado: {titulo}"
+            try:
+                arquivo = _validar_arquivo_capa(candidata.original_image_url, provedor)
+            except Exception as exc:
+                falhas.append(f"{provedor.name}: arquivo recusado ({type(exc).__name__})")
+                continue
+
+            alt = candidata.title.strip() or f"Imagem de apoio para a dica: {titulo}"
             return {
                 "url": candidata.original_image_url,
                 "alt": _recortar(alt, 240),
@@ -177,15 +173,15 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
                     "licenseUrl": candidata.license_url or "",
                     "attributionText": candidata.attribution_text,
                     "searchQuery": query,
+                    "verifiedFile": arquivo,
                 },
             }
 
+    detalhe = "; ".join(falhas) if falhas else "nenhuma candidata passou pelas validações"
     raise DicaInvalida(
-        "Não foi encontrada uma imagem horizontal, HTTPS e com licença identificada. "
-        "A dica não será publicada sem capa. Configure PEXELS_API_KEY ou PIXABAY_API_KEY."
+        "Não foi encontrada uma capa válida; a publicação foi bloqueada. "
+        "Verifique as chaves PIXABAY_API_KEY/PEXELS_API_KEY. " + detalhe
     )
-
-
 
 
 def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: str) -> dict:
