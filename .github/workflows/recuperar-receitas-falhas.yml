@@ -24,22 +24,6 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - tema: "Bolo de cenoura com cobertura cremosa de chocolate"
-            subcategoria: "bolos-caseiros"
-          - tema: "Bolo de aniversário de chocolate com recheio de brigadeiro"
-            subcategoria: "bolos-de-aniversario"
-          - tema: "Bolo de laranja fofinho com calda cítrica"
-            subcategoria: "bolos-especiais"
-          - tema: "Bolo de fubá cremoso de liquidificador"
-            subcategoria: "bolos-caseiros"
-          - tema: "Bolo gelado de coco com calda de leite condensado"
-            subcategoria: "bolos-especiais"
-          - tema: "Brigadeiro gourmet de chocolate meio amargo"
-            subcategoria: "brigadeiros"
-          - tema: "Beijinho de coco para festas"
-            subcategoria: "docinhos"
-          - tema: "Torta de limão com base crocante e creme suave"
-            subcategoria: "tortas-doces"
           - tema: "Mousse de maracujá com textura aerada"
             subcategoria: "mousses"
 
