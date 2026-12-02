@@ -2,6 +2,9 @@ name: Gerar dica (Chocolícia)
 
 # Geração automática de dicas com publicação direta no site Production.
 on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/gerar-dicas.yml]
   schedule:
     - cron: "0 12 * * 2,5"
   workflow_dispatch:
