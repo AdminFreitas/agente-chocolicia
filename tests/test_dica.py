@@ -50,7 +50,9 @@ COVER = {
     "sourceImageUrl": "https://images.pexels.com/photos/123/pexels-test.jpeg",
     "sourcePageUrl": "https://www.pexels.com/photo/pexels-test/",
     "author": "Autora de teste",
-    "license": "Licença de teste",
+    "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
+    "authorUrl": "https://www.pexels.com/@autora-teste/",
     "attributionText": "Foto: Autora de teste",
 }
 
@@ -99,7 +101,8 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(payload["status"], "draft")
         self.assertEqual(payload["reviewStatus"], "approved")
         self.assertTrue(payload["generationMeta"]["editorial"]["review"]["approved"])
-        self.assertNotEqual(payload["generationMeta"]["editorial"]["review"]["family"], payload["generationMeta"]["provider"])
+        self.assertEqual(payload["generationMeta"]["editorial"]["review"]["generatorFamily"], META["familia"])
+        self.assertEqual(payload["generationMeta"]["editorial"]["review"]["family"], REVIEW["familia"])
         self.assertEqual(payload["coverImageUrl"], COVER["sourceImageUrl"])
         self.assertGreaterEqual(len(payload["content"]), 600)
         self.assertEqual(len(payload["agentIdempotencyKey"]), 64)
@@ -228,10 +231,11 @@ class DicaFlowTests(unittest.TestCase):
             gerar_dica.gerar_dica("assunto-inexistente", dry_run=True)
 
     def test_conteudo_curto_e_rejeitado(self):
-        self.llm_mock.return_value = {
+        resposta_curta = {
             **META,
-            "texto": "TITULO: Dica curta\nRESUMO: Texto curto.\nTEMPO_LEITURA: 1 min\n===CORPO===\nSó uma frase.",
+            "texto": "TITULO: Dica curta\\nRESUMO: Texto curto.\\nTEMPO_LEITURA: 1 min\\n===CORPO===\\nSó uma frase.",
         }
+        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: resposta_curta if tarefa == "criacao" else REVIEW
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("preparo", dry_run=True)
 
