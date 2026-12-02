@@ -75,8 +75,8 @@ def test_erro_de_autenticacao_tenta_proximo_provedor(monkeypatch):
 
 def test_chave_ausente_do_primario_usa_proximo_provedor(monkeypatch):
     aprovados = [
-        {"provedor": "gemini", "modelo": "gemini-primary"},
-        {"provedor": "groq", "modelo": "groq-fallback"},
+        {"provedor": "gemini", "modelo": "gemini-primary", "familia": "google-gemini"},
+        {"provedor": "groq", "modelo": "groq-fallback", "familia": "openai-gpt-oss"},
     ]
     monkeypatch.setattr(llm, "_modelos_aprovados", lambda tarefa: aprovados)
     monkeypatch.setattr(llm, "_ordenar_modelos_por_fallback", lambda modelos: modelos)
@@ -89,6 +89,8 @@ def test_chave_ausente_do_primario_usa_proximo_provedor(monkeypatch):
 
     assert resultado["texto"] == "resposta do Groq"
     assert resultado["provedor"] == "groq"
+
+
 
 
 def test_revisao_exclui_familia_do_modelo_gerador(monkeypatch):
