@@ -1,10 +1,9 @@
 name: Gerar dica (Chocolícia)
 
-# Execução manual e controlada somente no Preview.
-# O agente envia dicas exclusivamente para POST /api/tips.
-# dry_run=true é o padrão seguro; o envio real cria somente rascunho.
-
+# Geração automática de dicas com publicação direta no site Production.
 on:
+  schedule:
+    - cron: "0 12 * * 2,5"
   workflow_dispatch:
     inputs:
       assunto:
@@ -19,55 +18,32 @@ on:
           - equipamentos-compra
           - negocios
         default: automatico
-      dry_run:
-        description: "Gera e valida, mas não envia ao site"
-        type: boolean
-        default: true
-      target:
-        description: "Ambiente de destino"
-        type: choice
-        options:
-          - preview
-        default: preview
 
 permissions:
   contents: read
-  id-token: write
 
-# Mesmo grupo das receitas: nunca há duas execuções do agente ao mesmo tempo.
 concurrency:
   group: agente-chocolicia-gerar
   cancel-in-progress: false
 
 jobs:
   dica:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # --- Execução ---
-      TARGET: preview
-      DRY_RUN: ${{ inputs.dry_run == false && 'false' || 'true' }}
-      PUBLISH: "false"
+      TARGET: producao
       ASSUNTO: ${{ inputs.assunto || 'automatico' }}
       CONTRACT_VERSION: "1"
       AGENT_PHASE: "1"
-
-      # --- Site (o agente só fala com o site por API) ---
-      SITE_BASE_URL_PREVIEW: https://chocolicia-git-fix-neon-tips-335ad2-chocoliciaartedosdoces-9565.vercel.app
-      SITE_TOKEN_DRAFT_PREVIEW: ${{ secrets.SITE_TOKEN_DRAFT_PREVIEW }}
-
-      # --- Provedores de IA (somente os da lista de modelos aprovados) ---
+      SITE_BASE_URL_PROD: https://www.chocolicia.site
+      SITE_TOKEN_DRAFT_PROD: ${{ secrets.RECIPES_AGENT_TOKEN }}
+      SITE_TOKEN_PUBLISH_PROD: ${{ secrets.RECIPES_AGENT_TOKEN }}
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-
-      # --- Pesquisa na web ---
       PESQUISA_PROVEDOR: ${{ vars.PESQUISA_PROVEDOR }}
       PESQUISA_API_KEY: ${{ secrets.PESQUISA_API_KEY }}
-
-      # --- Imagens (bancos de imagens) ---
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
 
@@ -87,38 +63,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Emitir identidade OIDC para Vercel
-        id: vercel-oidc
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken();
-            core.setSecret(token);
-            core.setOutput('token', token);
-
-      - name: Gerar dica
-        shell: bash
-        run: |
-          set -euo pipefail
-          export VERCEL_TRUSTED_OIDC_TOKEN="${{ steps.vercel-oidc.outputs.token }}"
-
-          export SITE_BASE_URL="${SITE_BASE_URL_PREVIEW}"
-          export SITE_TOKEN_DRAFT="${SITE_TOKEN_DRAFT_PREVIEW}"
-
-          if [ -z "${SITE_BASE_URL}" ]; then
-            echo "::error::SITE_BASE_URL do ambiente escolhido não está configurada."
-            exit 1
-          fi
-          if [ "${DRY_RUN}" != "true" ] && [ -z "${SITE_TOKEN_DRAFT}" ]; then
-            echo "::error::Token de rascunho ausente. Configure SITE_TOKEN_DRAFT com o mesmo valor de TIPS_AGENT_TOKEN (ou RECIPES_AGENT_TOKEN, quando compartilhado) do site."
-            exit 1
-          fi
-          ARGS=(--assunto "${ASSUNTO}" --target "${TARGET}")
-          if [ "${DRY_RUN}" = "true" ]; then
-            ARGS+=(--dry-run)
-          fi
-
-          python -m pipeline.gerar_dica "${ARGS[@]}"
+      - name: Gerar e publicar dica em Production
+        env:
+          SITE_BASE_URL: https://www.chocolicia.site
+          SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
+          SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
+        run: python -m pipeline.gerar_dica --assunto "${ASSUNTO}" --target producao --publish
 
       - name: Resumo da execução
         if: always()
