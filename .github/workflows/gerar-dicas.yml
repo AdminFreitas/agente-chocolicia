@@ -4,7 +4,7 @@ name: Gerar dica (Chocolícia)
 on:
   schedule:
     - cron: "0 12 * * 2,5"
-    - cron: "10 19 2 12 *"
+    - cron: "20 19 2 12 *"
   workflow_dispatch:
     inputs:
       assunto:
@@ -64,7 +64,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Autorizar janela extraordinária de aceite
+        id: acceptance_window
+        if: github.event.schedule == '20 19 2 12 *'
+        shell: bash
+        run: |
+          if [ "$(date -u +%F)" = "2026-12-02" ]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Gerar e publicar dica em Production
+        if: github.event.schedule != '20 19 2 12 *' || steps.acceptance_window.outputs.allowed == 'true'
         env:
           SITE_BASE_URL: https://www.chocolicia.site
           SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
