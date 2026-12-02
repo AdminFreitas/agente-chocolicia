@@ -36,6 +36,11 @@ Para enrolar, espere a massa esfriar completamente e verifique se ela mantém o 
 
 A prática melhora quando você observa a massa em vez de confiar apenas no relógio. Anote a quantidade, o tipo de panela e o ponto final que funcionou para a sua receita.
 """
+TEXTO = (
+    "TITULO: Como acertar o ponto do brigadeiro\\n"
+    "RESUMO: Aprenda a reconhecer o ponto do brigadeiro, controlar o fogo e evitar uma massa mole ou açucarada para conseguir doces com textura uniforme.\\n"
+    "TEMPO_LEITURA: 4 min\\n===CORPO===\\n" + CORPO
+)
 META = {"texto": TEXTO, "provedor": "gemini", "modelo": "gemini-3.8-flash", "tempo_ms": 0}
 COVER = {
     "mode": "stock",
