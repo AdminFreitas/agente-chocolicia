@@ -1,8 +1,8 @@
 import json
+import os
 import re
 import time
 import unicodedata
-from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
@@ -12,6 +12,7 @@ from agente_receitas.config.settings import (
     GEMINI_API_KEY,
     GROQ_API_KEY,
     OPENROUTER_API_KEY,
+    FALLBACK_ORDER,
 )
 
 
@@ -81,6 +82,22 @@ def _modelos_aprovados(tarefa: str) -> list[dict]:
     return modelos
 
 
+def _ordenar_modelos_por_fallback(modelos: list[dict]) -> list[dict]:
+    """Ordena somente modelos já aprovados para a tarefa, sem habilitar provedores novos."""
+    ordem = [item.strip().lower() for item in FALLBACK_ORDER.split(",") if item.strip()]
+    prioridade = {provedor: indice for indice, provedor in enumerate(ordem)}
+    return [
+        item
+        for _, item in sorted(
+            enumerate(modelos),
+            key=lambda par: (
+                prioridade.get(str(par[1].get("provedor", "")).strip().lower(), len(prioridade)),
+                par[0],
+            ),
+        )
+    ]
+
+
 def _modelos_elegiveis(tarefa: str, familia_excluida: str | None = None) -> list[dict]:
     modelos = _modelos_aprovados(tarefa)
     if not modelos:
@@ -105,7 +122,7 @@ def _modelos_elegiveis(tarefa: str, familia_excluida: str | None = None) -> list
         raise ModeloNaoAprovado(
             f"Nenhum modelo aprovado de família diferente para a tarefa '{tarefa}'"
         )
-    return elegiveis
+    return _ordenar_modelos_por_fallback(elegiveis)
 
 
 def validar_configuracao_modelos(tarefas: list[str]) -> None:
@@ -143,16 +160,25 @@ def _modelo_resolvido(item: dict) -> str:
     return item.get("modelo", "").strip()
 
 
-def _chamar_gemini(prompt: str, modelo: str) -> str:
+def _novo_cliente_gemini():
     from google import genai
 
-    resposta = genai.Client(api_key=GEMINI_API_KEY).models.generate_content(
-        model=modelo,
-        contents=prompt,
-    )
-    if not getattr(resposta, "text", None):
-        raise RuntimeError("Resposta vazia do Gemini")
-    return resposta.text
+    return genai.Client(api_key=GEMINI_API_KEY)
+
+
+def _chamar_gemini(prompt: str, modelo: str) -> str:
+    # google-genai cria um transporte HTTP no cliente. O cliente precisa manter
+    # uma referência forte durante toda a requisição; usar Client(...) inline
+    # permite que o SDK feche o transporte antes de generate_content terminar
+    # (googleapis/python-genai#1763). O contexto limita o cliente a esta chamada.
+    with _novo_cliente_gemini() as cliente:
+        resposta = cliente.models.generate_content(
+            model=modelo,
+            contents=prompt,
+        )
+        if not getattr(resposta, "text", None):
+            raise RuntimeError("Resposta vazia do Gemini")
+        return resposta.text
 
 
 def _chamar_openai_compativel(prompt: str, modelo: str, provedor: str) -> str:
@@ -247,25 +273,3 @@ def gerar_texto_com_metadados(
         prompt = tarefa
         tarefa = "criacao"
     return _gerar_com_metadados(tarefa, prompt, tentativas_por_provedor, familia_excluida)
-
-
-def gerar_artigo(tema: str, categoria: str = "Tecnologia", tentativas_por_provedor: int = 2) -> dict:
-    prompt = f"""Voce e um escritor especializado em Chocolicia.
-Escreva um artigo em portugues sobre: "{tema}"
-Categoria: {categoria}
-Responda com:
-TITULO: ...
-RESUMO: ...
-TEMPO_LEITURA: X min
-===CORPO===
-..."""
-    texto = gerar_texto("criacao", prompt, tentativas_por_provedor)
-    dados = _parsear_resposta(texto)
-    return {
-        **dados,
-        "slug": _gerar_slug(dados["titulo"]),
-        "categoria": categoria,
-        "conteudo_markdown": dados["corpo"].strip(),
-        "data": date.today().isoformat(),
-        "provedor": _modelos_aprovados("criacao")[0]["provedor"],
-    }

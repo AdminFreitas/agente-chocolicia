@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - feat/dica-articles-site
+      - fix/gemini-client-lifecycle
 
 permissions:
   contents: read
@@ -34,8 +35,10 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_dica.py \
+            tests/test_recipe_site_contract.py \
             tests/test_site_client.py \
             tests/test_llm_service.py \
+            tests/test_agente_receitas_llm_service.py \
             tests/test_pixabay_service.py \
             tests/test_hardening.py \
-            tests/test_gerar_receita_blog.py
+            tests/test_provider_order.py

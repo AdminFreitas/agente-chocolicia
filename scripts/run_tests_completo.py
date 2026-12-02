@@ -267,21 +267,15 @@ else:
     print(f"\n  3c. AVISO: imagem_service.py.bak não encontrado")
     status_final["backup_legado"] = "NÃO ENCONTRADO"
 
-# 3d. Verifica pipeline importa a função esperada
-print("\n  3d. Verificando import do pipeline gerar_artigos.py...")
+# 3d. Verifica os módulos atualmente mantidos pelo agente
+print("\n  3d. Verificando módulos atuais do agente...")
 try:
-    pipeline_path = ROOT / "pipeline" / "gerar_artigos.py"
-    if pipeline_path.exists():
-        conteudo = pipeline_path.read_text(encoding="utf-8")
-        if "buscar_imagem_capa" in conteudo:
-            print("  OK: pipeline importa buscar_imagem_capa")
-            status_final["regressao_pipeline"] = "OK"
-        else:
-            print("  AVISO: buscar_imagem_capa não encontrado no pipeline")
-            status_final["regressao_pipeline"] = "AVISO"
-    else:
-        print(f"  gerar_artigos.py não encontrado em {pipeline_path}")
-        status_final["regressao_pipeline"] = "NÃO ENCONTRADO"
+    from pipeline import gerar_dica
+    from agente_receitas.pipeline import gerar_receitas
+    assert callable(gerar_dica.gerar_dica)
+    assert callable(gerar_receitas.gerar_receita)
+    print("  OK: pipelines de dicas e receitas importados")
+    status_final["regressao_pipeline"] = "OK"
 except Exception as e:
     print(f"  ERRO: {e}")
     status_final["regressao_pipeline"] = f"ERRO: {e}"

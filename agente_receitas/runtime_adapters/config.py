@@ -69,7 +69,6 @@ class Settings:
     recipes_agent_token: str
     site_contract: str
     contract_version: str
-    site_articles_enabled: bool
     image_generation_enabled: bool
     request_timeout: float
     llm_timeout: float
@@ -85,10 +84,9 @@ class Settings:
         if env not in {"development", "test", "preview", "production"}:
             raise ConfigurationError("AGENT_ENV inválido")
         configured_provider = os.getenv("LLM_PROVIDER", "").strip().lower()
-        # Ollama local é a rota padrão quando o endpoint local está configurado.
-        # O provedor compatível continua disponível para ambientes explicitamente
-        # configurados, mas nunca é usado como fallback para um serviço pago.
-        provider = configured_provider or "ollama"
+        provider = configured_provider or "gemini"
+        if provider not in {"gemini", "groq", "openrouter"}:
+            raise ConfigurationError("LLM_PROVIDER deve ser gemini, groq ou openrouter")
         search = (os.getenv("SEARCH_PROVIDER") or "brave").strip().lower()
         phase = _int("AGENT_PHASE", 0, 0)
         if phase > 3:
@@ -113,10 +111,6 @@ class Settings:
         ):
             model = os.getenv(f"LLM_MODEL_{task.upper()}", "").strip()
             family = os.getenv(f"LLM_FAMILY_{task.upper()}", "").strip()
-            if provider == "ollama" and not model and task != "vision":
-                model = os.getenv("OLLAMA_MODEL", "").strip()
-            if provider == "ollama" and not family:
-                family = "ollama-local"
             if model and family:
                 models[task] = {"model": model, "family": family}
         if enabled and search == "brave" and not os.getenv("BRAVE_SEARCH_API_KEY"):
@@ -125,18 +119,21 @@ class Settings:
             raise ConfigurationError("TAVILY_API_KEY ausente")
         if search not in {"brave", "tavily"}:
             raise ConfigurationError(f"SEARCH_PROVIDER não suportado: {search}")
-        ollama_base = (
-            os.getenv("OLLAMA_BASE_URL") or os.getenv("OLLAMA_URL")
-            or "http://127.0.0.1:11434"
-        ).rstrip("/")
-        if ollama_base.startswith("http://localhost:"):
-            ollama_base = ollama_base.replace("http://localhost:", "http://127.0.0.1:", 1)
-        if provider == "ollama" and ollama_base.endswith("/v1"):
-            llm_base_url = ollama_base
-        elif provider == "ollama":
-            llm_base_url = ollama_base + "/v1"
+        llm_base_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
+        # Tokens com escopo têm prioridade. RECIPES_AGENT_TOKEN permanece
+        # como fallback compatível durante a transição para o contrato v1.
+        legacy_site_token = os.getenv("RECIPES_AGENT_TOKEN", "").strip()
+        if target == "production":
+            site_token_draft = os.getenv("SITE_TOKEN_DRAFT", "").strip() or legacy_site_token
+            site_token_publish = os.getenv("SITE_TOKEN_PUBLISH", "").strip() or legacy_site_token
         else:
-            llm_base_url = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            site_token_draft = (
+                os.getenv("SITE_TOKEN_DRAFT_PREVIEW", "").strip()
+                or os.getenv("SITE_TOKEN_DRAFT", "").strip()
+                or legacy_site_token
+            )
+            site_token_publish = ""
+
         return cls(
             enabled=enabled, environment=env,
             database_url=(os.getenv("AGENT_DATABASE_URL") or os.getenv("DATABASE_URL_AGENTE", "")).strip(),
@@ -144,24 +141,19 @@ class Settings:
             brave_api_key=os.getenv("BRAVE_SEARCH_API_KEY", "").strip(),
             tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
             llm_provider=provider,
-            llm_api_key=os.getenv("LLM_API_KEY", "").strip() or ("ollama-local" if provider == "ollama" else ""),
+            llm_api_key=(os.getenv("LLM_API_KEY") or os.getenv({"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY"}[provider]) or "").strip(),
             llm_base_url=llm_base_url,
             llm_models=models,
             site_base_url=base,
-            site_token_draft=(
-                os.getenv("SITE_TOKEN_DRAFT", "").strip()
-                if target == "production"
-                else (os.getenv("SITE_TOKEN_DRAFT_PREVIEW") or os.getenv("SITE_TOKEN_DRAFT", "")).strip()
-            ),
-            site_token_publish=os.getenv("SITE_TOKEN_PUBLISH", "").strip() if target == "production" else "",
+            site_token_draft=site_token_draft,
+            site_token_publish=site_token_publish,
             site_phase=phase,
             recipes_agent_token=os.getenv("RECIPES_AGENT_TOKEN", "").strip() if target == "production" else "",
             site_contract=contract,
             contract_version=contract_version,
-            site_articles_enabled=os.getenv("SITE_ARTICLES_ENABLED", "false").lower() == "true",
             image_generation_enabled=os.getenv("AGENT_IMAGE_GENERATION_ENABLED", "false").lower() == "true",
             request_timeout=float(os.getenv("AGENT_REQUEST_TIMEOUT") or "30"),
-            llm_timeout=float(os.getenv("LLM_REQUEST_TIMEOUT") or ("180" if provider == "ollama" else "90")),
+            llm_timeout=float(os.getenv("LLM_REQUEST_TIMEOUT") or "90"),
             max_searches=_int("SEARCH_MAX_QUERIES", 8),
             max_pages=_int("SEARCH_MAX_RESULTS", 6),
         )

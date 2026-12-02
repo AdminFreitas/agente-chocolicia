@@ -1,21 +1,21 @@
-name: Gerar receita (Chocolícia)
+name: Gerar receita (Agente Chocolícia)
 
-# Este workflow aciona o backend do site. Não gera receita localmente.
-# 08h em Brasília = 11h UTC. Antes de habilitar AGENT_ENABLED, desative
-# o cron /api/recipes/generate-daily no vercel.json/Vercel para evitar duplicidade.
-# CRON_SECRET deve ser igual ao segredo configurado no projeto Vercel do site.
-# CHOCOLICIA_SITE_URL é opcional; padrão https://www.chocolicia.site.
-
+# O agente gera, valida e publica receitas diretamente pela API do site Production.
 on:
   schedule:
     - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: "Validar configuração sem acionar o site"
-        type: boolean
+      tema:
+        description: "Tema da receita"
+        type: string
         required: true
-        default: true
+        default: "bolo de chocolate"
+      subcategoria:
+        description: "Slug da subcategoria cadastrada no site"
+        type: string
+        required: true
+        default: "bolos-de-chocolate"
 
 permissions:
   contents: read
@@ -26,11 +26,21 @@ concurrency:
 
 jobs:
   receita:
-    if: ${{ vars.AGENT_ENABLED == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     env:
-      CHOCOLICIA_SITE_URL: ${{ vars.CHOCOLICIA_SITE_URL || 'https://www.chocolicia.site' }}
+      TARGET: producao
+      TEMA: ${{ inputs.tema || vars.RECIPE_TOPIC || 'bolo de chocolate' }}
+      SUBCATEGORIA: ${{ inputs.subcategoria || vars.RECIPE_SUBCATEGORY || 'bolos-de-chocolate' }}
+      AGENT_PHASE: "1"
+      AGENT_ENABLED: "true"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      SITE_BASE_URL: https://www.chocolicia.site
+      SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
+      SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
+      CHOCOLICIA_COVER_JSON: ${{ vars.CHOCOLICIA_COVER_JSON }}
 
     steps:
       - uses: actions/checkout@v4
@@ -41,16 +51,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
-      - name: Validar configuração
-        if: ${{ inputs.dry_run }}
-        env:
-          # O dry-run só informa se o segredo existe (sim/não); nunca imprime o valor.
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: python scripts/gerar_receita_blog.py --dry-run
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-      - name: Acionar geração no backend do site
-        if: ${{ !inputs.dry_run }}
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: python scripts/gerar_receita_blog.py
+      - name: Validar capa stock licenciada
+        run: |
+          python -c 'import json, os, sys; raw=os.environ.get("CHOCOLICIA_COVER_JSON", "").strip(); cover=json.loads(raw) if raw else None; ok=isinstance(cover, dict) and cover.get("mode")=="stock" and cover.get("provider") and isinstance(cover.get("sourceImageUrl"), str) and cover["sourceImageUrl"].startswith("https://") and isinstance(cover.get("sourcePageUrl"), str) and cover["sourcePageUrl"].startswith("https://") and cover.get("author") and cover.get("license") and cover.get("attributionText"); sys.exit(0 if ok else 1)' || { echo "::error::CHOCOLICIA_COVER_JSON deve conter capa stock HTTPS e metadados de licença/atribuição."; exit 1; }
+
+      - name: Gerar e publicar receita em Production
+        run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish

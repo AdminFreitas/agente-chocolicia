@@ -1,22 +1,17 @@
-"""Cliente autenticado para a API do site Chocolícia.
+"""Cliente de compatibilidade para envio de receitas à API atual da Chocolícia.
 
-Contrato da API existente na branch de integração do site (AdminFreitas/chocolicia):
+O ``POST /api/recipes`` valida ``shared/recipes.ts: recipeInputSchema``. O corpo
+precisa conter ``category``, ``coverImageUrl`` HTTPS e ``agentIdempotencyKey``.
+A chave é enviada no JSON e no cabeçalho; o servidor usa o campo do JSON.
 
-* ``POST /api/recipes``: Bearer igual ao ``RECIPES_AGENT_TOKEN`` do site; corpo
-  validado por ``recipeInputSchema`` (``shared/recipes.ts``). Exige ``category`` e
-  ``coverImageUrl`` (imagem já hospedada) e aceita ``status`` ``draft`` ou
-  ``published``. O site não aplica escopos por token nem usa ``Idempotency-Key``.
-* ``POST /api/articles`` (dicas): mesmo Bearer; corpo estrito (``articleInputSchema``),
-  aceita ``topicSlug``/``categorySlug``. Respostas: 400 validação, 401/403 token,
-  409 slug duplicado, 422 categoria/tópico inexistente, 503 token não configurado.
-* O site não usa o objeto ``cover`` do contrato v1 planejado em ``docs/06-INTEGRACAO.md``.
-
-O payload local (``integration/content.py``) segue o contrato v1 e é salvo assim em
-``output/``; aqui ele é convertido para o formato que o site aceita antes do envio.
+O cliente principal é ``agente_receitas.integration.cliente_site.ClienteSite``.
+Este módulo permanece apenas para compatibilidade de chamadas antigas de receitas:
+faz uma única tentativa HTTP e não envia dicas, artigos ou outros tipos de conteúdo.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import time
@@ -68,17 +63,27 @@ def resolve_base_url() -> str:
 
 def resolve_endpoint(tipo: str) -> str:
     base = resolve_base_url()
-    if base.endswith("/api/recipes") or base.endswith("/api/articles"):
+    if base.endswith("/api/recipes"):
         return base
-    return f"{base}/api/recipes" if tipo == "receita" else f"{base}/api/articles"
+    if tipo != "receita":
+        raise SiteAPIError("Este cliente aceita somente receitas; use o pipeline dedicado para dicas.")
+    return f"{base}/api/recipes"
 
 
 def select_token(status: str) -> str:
     """Seleciona o Bearer do site; nunca usa CRON_SECRET."""
     if status == "published":
-        token = os.getenv("SITE_TOKEN_PUBLISH") or os.getenv("CHOCOLICIA_TOKEN_PUBLISH")
+        token = (
+            os.getenv("SITE_TOKEN_PUBLISH")
+            or os.getenv("CHOCOLICIA_TOKEN_PUBLISH")
+            or os.getenv("RECIPES_AGENT_TOKEN")
+        )
     else:
-        token = os.getenv("SITE_TOKEN_DRAFT") or os.getenv("CHOCOLICIA_TOKEN_DRAFT")
+        token = (
+            os.getenv("SITE_TOKEN_DRAFT")
+            or os.getenv("CHOCOLICIA_TOKEN_DRAFT")
+            or os.getenv("RECIPES_AGENT_TOKEN")
+        )
     if not token:
         raise SiteAPIError(
             "Token Bearer ausente. Configure SITE_TOKEN_DRAFT com o mesmo valor de "
@@ -104,11 +109,14 @@ def to_site_recipe_payload(payload: dict) -> dict:
             "POST /api/recipes exige imagem já hospedada (coverImageUrl). Configure CHOCOLICIA_COVER_JSON com "
             "mode=stock e sourceImageUrl; cover.mode=generate não é suportado pelo site atual."
         )
+    if not isinstance(image_url, str) or not image_url.startswith("https://"):
+        raise SiteAPIError("coverImageUrl precisa ser uma URL pública HTTPS.")
     body = {key: payload[key] for key in SITE_RECIPE_FIELDS if key in payload}
     body["category"] = category_for_subcategory(payload.get("subcategorySlug"))
     body["coverImageUrl"] = image_url
-    # O site não tem campo de crédito da imagem; preserva a atribuição em generationMeta.
-    body["generationMeta"] = {**(payload.get("generationMeta") or {}), "cover": cover}
+    # O crédito não tem campo dedicado no schema do site; preserva em generationMeta.
+    meta = payload.get("generationMeta") or {}
+    body["generationMeta"] = {**meta, "cover": cover}
     return body
 
 
@@ -127,9 +135,9 @@ def _http_message(status: int, body: str) -> str:
     if status == 403:
         return "A API do site recusou o token (HTTP 403). Confira se corresponde a RECIPES_AGENT_TOKEN."
     if status == 404:
-        return "A rota do site não foi encontrada (HTTP 404). Confirme se /api/articles está implantada no ambiente escolhido."
+        return "A rota do site não foi encontrada (HTTP 404). Confirme se /api/recipes está implantada no ambiente escolhido."
     if status == 409:
-        return "Slug duplicado (HTTP 409). Confira o artigo existente antes de qualquer novo envio."
+        return "Slug duplicado (HTTP 409). Confira a receita existente antes de qualquer novo envio."
     if status == 422:
         return "Categoria ou tópico não cadastrado/aceito pelo site (HTTP 422). Verifique os registros existentes no Neon." + (f" Detalhe: {details}" if details else "")
     if status == 503:
@@ -140,20 +148,31 @@ def _http_message(status: int, body: str) -> str:
 
 
 def post_content(payload: dict, tipo: str, topic_slug: str) -> dict:
-    """Envia uma vez. O site não garante Idempotency-Key; não repete POST ambíguo."""
+    """Envia uma vez, sem retry; inclui a chave idempotente no JSON exigido pelo handler atual."""
+    if tipo != "receita":
+        raise SiteAPIError(
+            "Este cliente aceita somente receitas. Dicas usam o cliente dedicado para /api/tips."
+        )
     endpoint = resolve_endpoint(tipo)
     status = payload.get("status", "draft")
     token = select_token(status)
-    body = to_site_recipe_payload(payload) if tipo == "receita" else payload
-    run_id = payload.get("generationMeta", {}).get("run_id", "")
-    idempotency_key = f"chocolicia-{tipo}-{topic_slug}-{run_id}"[:200]
+    body = to_site_recipe_payload(payload)
+    meta = payload.get("generationMeta") or {}
+    run_id = str(meta.get("run_id") or os.getenv("GITHUB_RUN_ID") or uuid.uuid4())
+    chave = hashlib.sha256(f"recipe|{topic_slug}|{run_id}".encode("utf-8")).hexdigest()
+    # O handler do site exige a chave no JSON; o header sozinho não é suficiente.
+    body["agentIdempotencyKey"] = chave
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
-        "Idempotency-Key": idempotency_key,
-        "X-Contract-Version": os.getenv("CONTRACT_VERSION", "1"),
+        "Idempotency-Key": chave,
         "X-Request-Id": str(uuid.uuid4()),
     }
+    # Token OIDC efêmero do GitHub Actions para Trusted Sources da Vercel.
+    # Não registrar este cabeçalho nem incluí-lo em mensagens de erro.
+    vercel_oidc = os.getenv("VERCEL_TRUSTED_OIDC_TOKEN", "").strip()
+    if vercel_oidc:
+        headers["x-vercel-trusted-oidc-idp-token"] = vercel_oidc
     try:
         response = httpx.post(endpoint, json=body, headers=headers, timeout=30)
     except httpx.TimeoutException as exc:
