@@ -15,6 +15,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from integration.content import build_payload, prompt_for, slugify
+from services.image_providers.selector import ImageSelector
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.integration.contratos import ReceitaV1
 from services import llm_service
@@ -50,12 +51,37 @@ def run(args: argparse.Namespace) -> dict:
         if args.publish and not (os.getenv("SITE_TOKEN_PUBLISH") or os.getenv("CHOCOLICIA_TOKEN_PUBLISH") or os.getenv("RECIPES_AGENT_TOKEN")):
             raise RuntimeError("Token de publicação SITE_TOKEN_PUBLISH não configurado.")
 
-        cover_raw = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
-        cover = json.loads(cover_raw) if cover_raw else None
         prompt = prompt_for(args.tipo, args.tema, args.subcategoria, args.assunto)
         resposta = llm_service.gerar_texto_com_metadados("criacao", prompt)
         generated = _json_da_resposta(resposta["texto"])
         modelo = f"{resposta.get('provedor', '')}:{resposta.get('modelo', '')}"[:120]
+
+        # Buscar uma imagem real licenciada automaticamente nos provedores configurados.
+        # Não exige CHOCOLICIA_COVER_JSON nem grava arquivos locais: apenas envia a URL
+        # HTTPS e os metadados de proveniência para a API do site.
+        cover_raw = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
+        cover = json.loads(cover_raw) if cover_raw else None
+        if cover is None:
+            ingredients = [
+                str(item.get("name", "")).strip()
+                for section in generated.get("ingredients", [])
+                if isinstance(section, dict)
+                for item in section.get("items", [])
+                if isinstance(item, dict) and item.get("name")
+            ]
+            cover = ImageSelector().buscar_e_armazenar_imagem(
+                titulo=str(generated.get("title", args.tema)),
+                categoria=args.subcategoria or "confeitaria",
+                subcategoria=args.subcategoria or "",
+                ingredientes=ingredients,
+                min_width=1280,
+                baixar=False,
+            )
+            if not cover:
+                raise RuntimeError(
+                    "Não foi encontrada uma capa stock licenciada. "
+                    "Configure PIXABAY_API_KEY ou PEXELS_API_KEY no repositório do agente."
+                )
         payload, schema_org, slug = build_payload(
             args.tipo,
             generated,
