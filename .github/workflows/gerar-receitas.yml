@@ -1,9 +1,9 @@
 name: Gerar receita (Agente Chocolícia)
 
-# O agente Python gera, valida e publica a receita pela API do site.
-# Este workflow não solicita geração ao backend do site.
-
+# O agente gera, valida e publica receitas diretamente pela API do site Production.
 on:
+  schedule:
+    - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
       tema:
@@ -16,21 +16,9 @@ on:
         type: string
         required: true
         default: "bolos-de-chocolate"
-      target:
-        description: "Ambiente de destino"
-        type: choice
-        options:
-          - preview
-        default: preview
-      dry_run:
-        description: "Gera e valida sem enviar ao site"
-        type: boolean
-        required: true
-        default: true
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: agente-chocolicia-gerar
@@ -38,22 +26,20 @@ concurrency:
 
 jobs:
   receita:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TARGET: preview
+      TARGET: producao
       TEMA: ${{ inputs.tema || vars.RECIPE_TOPIC || 'bolo de chocolate' }}
       SUBCATEGORIA: ${{ inputs.subcategoria || vars.RECIPE_SUBCATEGORY || 'bolos-de-chocolate' }}
-      DRY_RUN: ${{ inputs.dry_run == false && 'false' || 'true' }}
-      PUBLISH: "false"
       AGENT_PHASE: "1"
       AGENT_ENABLED: "true"
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      SITE_BASE_URL_PREVIEW: https://chocolicia-git-fix-neon-tips-335ad2-chocoliciaartedosdoces-9565.vercel.app
-      SITE_TOKEN_DRAFT_PREVIEW: ${{ secrets.SITE_TOKEN_DRAFT_PREVIEW }}
+      SITE_BASE_URL: https://www.chocolicia.site
+      SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
+      SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
       CHOCOLICIA_COVER_JSON: ${{ vars.CHOCOLICIA_COVER_JSON }}
 
     steps:
@@ -72,31 +58,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Emitir identidade OIDC para Vercel
-        id: vercel-oidc
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken();
-            core.setSecret(token);
-            core.setOutput('token', token);
-
-      - name: Gerar e publicar receita pelo agente
-        shell: bash
+      - name: Validar capa stock licenciada
         run: |
-          set -euo pipefail
-          export VERCEL_TRUSTED_OIDC_TOKEN="${{ steps.vercel-oidc.outputs.token }}"
-          export SITE_BASE_URL="${SITE_BASE_URL_PREVIEW}"
-          export SITE_TOKEN_DRAFT="${SITE_TOKEN_DRAFT_PREVIEW}"
-
-          if [ -z "${SITE_BASE_URL}" ]; then
-            echo "::error::URL do ambiente Chocolícia não configurada."
-            exit 1
-          fi
           python -c 'import json, os, sys; raw=os.environ.get("CHOCOLICIA_COVER_JSON", "").strip(); cover=json.loads(raw) if raw else None; ok=isinstance(cover, dict) and cover.get("mode")=="stock" and cover.get("provider") and isinstance(cover.get("sourceImageUrl"), str) and cover["sourceImageUrl"].startswith("https://") and isinstance(cover.get("sourcePageUrl"), str) and cover["sourcePageUrl"].startswith("https://") and cover.get("author") and cover.get("license") and cover.get("attributionText"); sys.exit(0 if ok else 1)' || { echo "::error::CHOCOLICIA_COVER_JSON deve conter capa stock HTTPS e metadados de licença/atribuição."; exit 1; }
 
-          ARGS=(--tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}")
-          if [ "${DRY_RUN}" != "true" ]; then
-            ARGS+=(--send)
-          fi
-          python rodar_conteudo.py "${ARGS[@]}"
+      - name: Gerar e publicar receita em Production
+        run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish
