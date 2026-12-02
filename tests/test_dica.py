@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pipeline import gerar_dica
+from agente_receitas.services.image_providers.base import StandardImageResult
 
 CORPO = """## Por que observar o ponto
 
@@ -41,14 +42,17 @@ RESUMO: Aprenda a reconhecer o ponto do brigadeiro, controlar o fogo e evitar um
 TEMPO_LEITURA: 4 min
 ===CORPO===
 """ + CORPO
-META = {"texto": TEXTO, "provedor": "gemini", "modelo": "gemini-3.8-flash", "tempo_ms": 0}
+META = {"texto": TEXTO, "provedor": "gemini", "modelo": "gemini-3.8-flash", "familia": "google-gemini", "tempo_ms": 0}
+REVIEW = {"texto": json.dumps({"aprovado": True, "problemas": []}), "provedor": "groq", "modelo": "openai/gpt-oss-120b", "familia": "openai-gpt-oss", "tempo_ms": 1}
 COVER = {
     "mode": "stock",
     "provider": "pexels",
-    "sourceImageUrl": "https://images.example.com/brigadeiro.jpg",
-    "sourcePageUrl": "https://example.com/foto",
+    "sourceImageUrl": "https://images.pexels.com/photos/123/pexels-test.jpeg",
+    "sourcePageUrl": "https://www.pexels.com/photo/pexels-test/",
     "author": "Autora de teste",
-    "license": "Licença de teste",
+    "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
+    "authorUrl": "https://www.pexels.com/@autora-teste/",
     "attributionText": "Foto: Autora de teste",
 }
 
@@ -68,13 +72,23 @@ class DicaFlowTests(unittest.TestCase):
         self.output = patch.object(gerar_dica, "OUTPUT_DIR", Path(self.tmp.name))
         self.output.start()
         self.addCleanup(self.output.stop)
+        def responder(tarefa, prompt, *args, **kwargs):
+            return REVIEW if tarefa == "revisao" else META
+
         self.llm = patch.object(
             gerar_dica.llm_service,
             "gerar_texto_com_metadados",
-            return_value=META,
+            side_effect=responder,
         )
         self.llm_mock = self.llm.start()
         self.addCleanup(self.llm.stop)
+        self.cover_validation = patch.object(
+            gerar_dica,
+            "_validar_arquivo_capa",
+            return_value={"width": 1600, "height": 1200, "mime": "image/jpeg", "sha256": "a" * 64},
+        )
+        self.cover_validation.start()
+        self.addCleanup(self.cover_validation.stop)
 
     def test_dry_run_gera_payload_do_contrato_tips_sem_rede(self):
         with patch.object(gerar_dica, "ClienteSite") as cliente:
@@ -85,7 +99,10 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(payload["topicSlug"], "preparo")
         self.assertEqual(payload["tipType"], "dica")
         self.assertEqual(payload["status"], "draft")
-        self.assertEqual(payload["reviewStatus"], "pending")
+        self.assertEqual(payload["reviewStatus"], "approved")
+        self.assertTrue(payload["generationMeta"]["editorial"]["review"]["approved"])
+        self.assertEqual(payload["generationMeta"]["editorial"]["review"]["generatorFamily"], META["familia"])
+        self.assertEqual(payload["generationMeta"]["editorial"]["review"]["family"], REVIEW["familia"])
         self.assertEqual(payload["coverImageUrl"], COVER["sourceImageUrl"])
         self.assertGreaterEqual(len(payload["content"]), 600)
         self.assertEqual(len(payload["agentIdempotencyKey"]), 64)
@@ -117,16 +134,108 @@ class DicaFlowTests(unittest.TestCase):
             result = gerar_dica.gerar_dica("preparo", target="preview", publish=True)
         self.assertEqual(result["payload"]["status"], "published")
         self.assertEqual(result["payload"]["reviewStatus"], "approved")
+        self.assertEqual(result["payload"]["generationMeta"]["editorial"]["review"]["provider"], "groq")
+        self.assertEqual(result["payload"]["generationMeta"]["editorial"]["review"]["generatorFamily"], "google-gemini")
+
+    def test_revisao_independente_reprovada_impede_envio(self):
+        rejeicao = {
+            "texto": json.dumps({
+                "aprovado": False,
+                "problemas": [{"campo": "conteúdo", "descricao": "Temperatura sem fonte.", "gravidade": "alta"}],
+            }),
+            "provedor": "groq",
+            "modelo": "openai/gpt-oss-120b",
+            "familia": "openai-gpt-oss",
+            "tempo_ms": 1,
+        }
+        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: rejeicao if tarefa == "revisao" else META
+        with patch.object(gerar_dica, "ClienteSite") as cliente:
+            with self.assertRaises(gerar_dica.DicaInvalida):
+                gerar_dica.gerar_dica("preparo", target="preview", publish=True)
+        cliente.assert_not_called()
+
+    def test_revisor_da_mesma_familia_e_rejeitado(self):
+        mesma_familia = {**REVIEW, "familia": "google-gemini"}
+        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: mesma_familia if tarefa == "revisao" else META
+        with self.assertRaises(gerar_dica.DicaInvalida):
+            gerar_dica.gerar_dica("preparo", dry_run=True)
+
+    def test_imagem_pixabay_e_validada_com_credito(self):
+        candidata = StandardImageResult(
+            provider="pixabay",
+            provider_image_id="12345",
+            title="Chocolate preparado em uma bancada",
+            original_image_url="https://cdn.pixabay.com/photo/2026/01/01/chocolate.jpg",
+            original_page_url="https://pixabay.com/photos/chocolate-test-12345/",
+            photographer="Autora Teste",
+            photographer_url="https://pixabay.com/users/autora-123/",
+            license="Pixabay Content License",
+            license_url="https://pixabay.com/service/terms/",
+            attribution_text="Foto: Autora Teste via Pixabay",
+            width=1920,
+            height=1280,
+        )
+        with patch.dict(os.environ, {
+            "CHOCOLICIA_COVER_JSON": "",
+            "PIXABAY_API_KEY": "test",
+            "PEXELS_API_KEY": "test",
+        }, clear=False):
+            with patch.object(gerar_dica.PixabayProvider, "is_available", return_value=True):
+                with patch.object(gerar_dica.PixabayProvider, "search", return_value=[candidata]):
+                    with patch.object(gerar_dica.PexelsProvider, "is_available", return_value=False):
+                        with patch.object(gerar_dica, "_validar_arquivo_capa", return_value={
+                            "width": 1920, "height": 1280, "mime": "image/jpeg", "sha256": "b" * 64,
+                        }) as validar:
+                            capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
+        self.assertEqual(capa["provenance"]["provider"], "pixabay")
+        self.assertEqual(capa["provenance"]["author"], "Autora Teste")
+        self.assertEqual(capa["provenance"]["license"], "Pixabay Content License")
+        validar.assert_called_once()
+
+    def test_pixabay_com_arquivo_invalido_faz_fallback_para_pexels(self):
+        pixabay = StandardImageResult(
+            provider="pixabay", provider_image_id="1", title="Chocolate",
+            original_image_url="https://cdn.pixabay.com/photo/chocolate.jpg",
+            original_page_url="https://pixabay.com/photos/chocolate-1/",
+            photographer="Autor Pixa", photographer_url="https://pixabay.com/users/autor-1/",
+            license="Pixabay Content License", license_url="https://pixabay.com/service/terms/",
+            attribution_text="Foto: Autor Pixa via Pixabay", width=1920, height=1280,
+        )
+        pexels = StandardImageResult(
+            provider="pexels", provider_image_id="2", title="Chocolate sendo temperado",
+            original_image_url="https://images.pexels.com/photos/123/chocolate.jpeg",
+            original_page_url="https://www.pexels.com/photo/chocolate-2/",
+            photographer="Autora Pexels", photographer_url="https://www.pexels.com/@autora/",
+            license="Pexels License", license_url="https://www.pexels.com/license/",
+            attribution_text="Foto por Autora Pexels no Pexels", width=1920, height=1280,
+        )
+        with patch.dict(os.environ, {
+            "CHOCOLICIA_COVER_JSON": "",
+            "PIXABAY_API_KEY": "test",
+            "PEXELS_API_KEY": "test",
+        }, clear=False):
+            with patch.object(gerar_dica.PixabayProvider, "is_available", return_value=True):
+                with patch.object(gerar_dica.PixabayProvider, "search", return_value=[pixabay]):
+                    with patch.object(gerar_dica.PexelsProvider, "is_available", return_value=True):
+                        with patch.object(gerar_dica.PexelsProvider, "search", return_value=[pexels]):
+                            with patch.object(gerar_dica, "_validar_arquivo_capa", side_effect=[
+                                gerar_dica.DicaInvalida("imagem inválida"),
+                                {"width": 1920, "height": 1280, "mime": "image/jpeg", "sha256": "c" * 64},
+                            ]):
+                                capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
+        self.assertEqual(capa["provenance"]["provider"], "pexels")
+        self.assertEqual(capa["provenance"]["author"], "Autora Pexels")
 
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("assunto-inexistente", dry_run=True)
 
     def test_conteudo_curto_e_rejeitado(self):
-        self.llm_mock.return_value = {
+        resposta_curta = {
             **META,
             "texto": "TITULO: Dica curta\nRESUMO: Texto curto.\nTEMPO_LEITURA: 1 min\n===CORPO===\nSó uma frase.",
         }
+        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: resposta_curta if tarefa == "criacao" else REVIEW
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("preparo", dry_run=True)
 

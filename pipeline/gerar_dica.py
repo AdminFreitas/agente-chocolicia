@@ -16,6 +16,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from agente_receitas.integration.cliente_site import ClienteSite
+from agente_receitas.services.image_providers.licencas import classificar_licenca
+from agente_receitas.services.image_providers.pexels import PexelsProvider
+from agente_receitas.services.image_providers.pixabay import PixabayProvider
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services import llm_service
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
@@ -90,8 +94,26 @@ def _recortar(texto: str, limite: int) -> str:
 
 
 
+def _dominio_corresponde(hostname: str | None, dominios: tuple[str, ...]) -> bool:
+    host = (hostname or "").lower().rstrip(".")
+    return bool(host) and any(host == dominio or host.endswith("." + dominio) for dominio in dominios)
+
+
+def _validar_arquivo_capa(url: str, provedor) -> dict:
+    """Baixa e valida a imagem em memória antes de liberar a URL."""
+    baixada = baixar_imagem_em_memoria(url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
+    if baixada.largura < 1280 or baixada.altura <= 0 or baixada.largura < baixada.altura:
+        raise DicaInvalida("Imagem inválida: exige orientação horizontal e largura mínima de 1280 px.")
+    return {
+        "width": baixada.largura,
+        "height": baixada.altura,
+        "mime": baixada.mime,
+        "sha256": baixada.sha256,
+    }
+
+
 def _cover_image_data(titulo: str, topico: str) -> dict:
-    """Retorna URL pública e proveniência da capa. Falha fechada: dica sem imagem não publica."""
+    """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
     bruto = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
     if bruto:
         try:
@@ -99,36 +121,46 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
         except ValueError as exc:
             raise DicaInvalida("CHOCOLICIA_COVER_JSON não contém JSON válido.") from exc
         if not isinstance(cover, dict) or cover.get("mode") != "stock":
-            raise DicaInvalida("A capa configurada precisa usar mode=stock e URL HTTPS pública.")
-        required = ("provider", "sourceImageUrl", "sourcePageUrl", "author", "license", "attributionText")
+            raise DicaInvalida("A capa configurada precisa usar mode=stock.")
+        provider_name = str(cover.get("provider") or "").strip().lower()
+        if provider_name == "pexels":
+            provedor = PexelsProvider()
+            source_domain = "pexels.com"
+        elif provider_name == "pixabay":
+            provedor = PixabayProvider()
+            source_domain = "pixabay.com"
+        else:
+            raise DicaInvalida("O provedor de capa deve ser Pexels ou Pixabay.")
+        required = ("sourceImageUrl", "sourcePageUrl", "author", "license", "attributionText")
         if not all(isinstance(cover.get(key), str) and cover[key].strip() for key in required):
-            raise DicaInvalida("A capa configurada precisa incluir provedor, URL da imagem, página de origem, autor, licença e crédito.")
+            raise DicaInvalida("A capa configurada precisa incluir URL, página de origem, autor, licença e crédito.")
         image_url = cover["sourceImageUrl"].strip()
         page_url = cover["sourcePageUrl"].strip()
-        if urlparse(image_url).scheme != "https" or not urlparse(image_url).netloc:
-            raise DicaInvalida("A imagem de capa precisa usar uma URL HTTPS válida.")
-        if urlparse(page_url).scheme != "https" or not urlparse(page_url).netloc:
-            raise DicaInvalida("A página de origem da imagem precisa usar HTTPS.")
-        alt = (cover.get("alt") or f"Imagem de apoio para a dica: {titulo}").strip()
+        image = urlparse(image_url)
+        page = urlparse(page_url)
+        if image.scheme != "https" or not _dominio_corresponde(image.hostname, tuple(provedor.IMAGE_HOSTS)):
+            raise DicaInvalida("A URL da imagem precisa ser HTTPS e pertencer ao host oficial do provedor.")
+        if page.scheme != "https" or not _dominio_corresponde(page.hostname, (source_domain,)):
+            raise DicaInvalida("A página de origem não corresponde ao provedor declarado.")
+        licenca = classificar_licenca(provider_name, cover["license"], cover.get("licenseUrl"))
+        if not licenca.aceita:
+            raise DicaInvalida("Licença de capa recusada: " + licenca.motivo)
+        arquivo = _validar_arquivo_capa(image_url, provedor)
         return {
             "url": image_url,
-            "alt": _recortar(alt, 240),
+            "alt": _recortar(str(cover.get("alt") or f"Imagem de apoio para a dica: {titulo}"), 240),
             "provenance": {
-                "provider": cover["provider"],
+                "provider": provider_name,
+                "providerImageId": cover.get("providerImageId", ""),
                 "sourcePageUrl": page_url,
-                "author": cover["author"],
+                "author": cover["author"].strip(),
+                "authorUrl": cover.get("authorUrl", ""),
                 "license": cover["license"],
                 "licenseUrl": cover.get("licenseUrl", ""),
-                "attributionText": cover["attributionText"],
+                "attributionText": cover["attributionText"].strip(),
+                "verifiedFile": arquivo,
             },
         }
-
-    # O workflow já injeta as chaves de Pexels e Pixabay; aproveitá-las evita
-    # publicar dicas sem capa por depender de configuração manual em JSON.
-    from agente_receitas.services.image_providers.licencas import classificar_licenca
-    from agente_receitas.services.image_providers.pexels import PexelsProvider
-    from agente_receitas.services.image_providers.pixabay import PixabayProvider
-
     termos = {
         "preparo": "chocolate confectionery preparation",
         "montagem-e-apresentacao": "chocolate dessert presentation pastry",
@@ -138,32 +170,43 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
         "negocios": "artisan chocolate confectionery workspace",
     }
     query = termos.get(topico, "chocolate pastry preparation")
-    provedores = (PexelsProvider(), PixabayProvider())
+    provedores = (PixabayProvider(), PexelsProvider())
+    falhas: list[str] = []
 
     for provedor in provedores:
         if not provedor.is_available():
+            falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
             continue
         try:
             candidatas = provedor.search(query=query, limit=10, min_width=1280, lang="en")
-        except Exception:
+        except Exception as exc:
+            falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
             continue
+
         for candidata in candidatas:
-            licenca = classificar_licenca(
-                candidata.provider, candidata.license, candidata.license_url
-            )
-            imagem = urlparse(candidata.original_image_url or "")
-            origem = urlparse(candidata.original_page_url or "")
+            if candidata.provider != provedor.name:
+                continue
+            licenca = classificar_licenca(candidata.provider, candidata.license, candidata.license_url)
             if not licenca.aceita:
                 continue
-            if imagem.scheme != "https" or not imagem.netloc:
+            imagem = urlparse(candidata.original_image_url or "")
+            origem = urlparse(candidata.original_page_url or "")
+            if imagem.scheme != "https" or not _dominio_corresponde(imagem.hostname, tuple(provedor.IMAGE_HOSTS)):
                 continue
-            if origem.scheme != "https" or not origem.netloc:
+            dominio_origem = "pexels.com" if provedor.name == "pexels" else "pixabay.com"
+            if origem.scheme != "https" or not _dominio_corresponde(origem.hostname, (dominio_origem,)):
                 continue
             if candidata.width < 1280 or candidata.height <= 0 or not candidata.is_horizontal:
                 continue
             if not candidata.photographer or not candidata.attribution_text:
                 continue
-            alt = candidata.title.strip() or f"Chocolate sendo preparado: {titulo}"
+            try:
+                arquivo = _validar_arquivo_capa(candidata.original_image_url, provedor)
+            except Exception as exc:
+                falhas.append(f"{provedor.name}: arquivo recusado ({type(exc).__name__})")
+                continue
+
+            alt = candidata.title.strip() or f"Imagem de apoio para a dica: {titulo}"
             return {
                 "url": candidata.original_image_url,
                 "alt": _recortar(alt, 240),
@@ -177,15 +220,15 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
                     "licenseUrl": candidata.license_url or "",
                     "attributionText": candidata.attribution_text,
                     "searchQuery": query,
+                    "verifiedFile": arquivo,
                 },
             }
 
+    detalhe = "; ".join(falhas) if falhas else "nenhuma candidata passou pelas validações"
     raise DicaInvalida(
-        "Não foi encontrada uma imagem horizontal, HTTPS e com licença identificada. "
-        "A dica não será publicada sem capa. Configure PEXELS_API_KEY ou PIXABAY_API_KEY."
+        "Não foi encontrada uma capa válida; a publicação foi bloqueada. "
+        "Verifique as chaves PIXABAY_API_KEY/PEXELS_API_KEY. " + detalhe
     )
-
-
 
 
 def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: str) -> dict:
@@ -274,6 +317,97 @@ def validar_payload(payload: dict) -> None:
 
 
 
+def montar_prompt_revisao(payload: dict) -> str:
+    return f"""Você é a revisora editorial e culinária independente da Chocolícia.
+Avalie a dica pronta antes da publicação. Você não deve reescrever o texto.
+
+Critérios obrigatórios:
+1. Português brasileiro natural, clareza, utilidade prática e ausência de repetição.
+2. Coerência culinária; as instruções não podem ser perigosas nem contraditórias.
+3. Números exatos de temperatura, tempo, proporção, rendimento ou capacidade precisam estar apoiados por fonte verificável em generationMeta.sources ou por link explícito no conteúdo. Sem fonte, marque gravidade alta.
+4. Título, resumo e subtítulos devem corresponder à dúvida principal e ao conteúdo.
+5. Markdown com subtítulos em linhas separadas, listas legíveis e parágrafos curtos.
+6. Sem tabela, HTML bruto, promessa médica, publicidade vazia ou alegação técnica sem suporte.
+7. Capa com URL HTTPS, texto alternativo e proveniência completa: provedor, página de origem, autor, licença e atribuição.
+
+Responda SOMENTE um objeto JSON válido, sem bloco Markdown, neste formato:
+{{
+  "aprovado": true,
+  "problemas": [
+    {{"campo": "conteúdo", "descricao": "descrição objetiva", "gravidade": "baixa"}}
+  ]
+}}
+Use aprovado=false se houver qualquer problema grave ou se a dica não for publicável.
+Não invente fontes nem aprove por simpatia.
+
+DICA PARA REVISÃO:
+{json.dumps(payload, ensure_ascii=False, indent=2)}
+"""
+
+
+def _extrair_json_revisao(texto: str) -> dict:
+    texto = texto.strip()
+    fence = chr(96) * 3
+    if texto.startswith(fence):
+        texto = texto.split("\n", 1)[-1]
+        if texto.rstrip().endswith(fence):
+            texto = texto.rstrip()[:-3].strip()
+    inicio = texto.find("{")
+    fim = texto.rfind("}")
+    if inicio < 0 or fim <= inicio:
+        raise DicaInvalida("A revisão independente não retornou um objeto JSON válido.")
+    try:
+        dados = json.loads(texto[inicio:fim + 1])
+    except ValueError as exc:
+        raise DicaInvalida("A revisão independente retornou JSON inválido.") from exc
+    if not isinstance(dados, dict) or not isinstance(dados.get("aprovado"), bool):
+        raise DicaInvalida("O revisor não devolveu o campo booleano aprovado.")
+    problemas = dados.get("problemas")
+    if not isinstance(problemas, list) or len(problemas) > 50:
+        raise DicaInvalida("O revisor não devolveu uma lista válida de problemas.")
+    for problema in problemas:
+        if not isinstance(problema, dict):
+            raise DicaInvalida("A revisão contém um problema fora do formato esperado.")
+        campos = ("campo", "descricao", "gravidade")
+        if not all(isinstance(problema.get(campo), str) and problema[campo].strip() for campo in campos):
+            raise DicaInvalida("A revisão contém campos inválidos.")
+        if problema["gravidade"] not in {"alta", "media", "baixa"}:
+            raise DicaInvalida("A revisão contém uma gravidade inválida.")
+    return dados
+
+
+def revisar_payload(payload: dict, resposta_geracao: dict) -> dict:
+    familia_gerador = str(resposta_geracao.get("familia") or "").strip()
+    if not familia_gerador:
+        raise DicaInvalida("Não foi possível identificar a família do modelo gerador.")
+    resposta = llm_service.gerar_texto_com_metadados(
+        "revisao",
+        montar_prompt_revisao(payload),
+        familia_excluida=familia_gerador,
+    )
+    familia_revisor = str(resposta.get("familia") or "").strip()
+    if not familia_revisor or familia_revisor == familia_gerador:
+        raise DicaInvalida("A revisão precisa usar uma família de modelo diferente da geração.")
+    parecer = _extrair_json_revisao(resposta["texto"])
+    problemas = parecer["problemas"]
+    graves = [p for p in problemas if p["gravidade"] == "alta"]
+    if parecer["aprovado"] is not True or graves:
+        resumo = "; ".join(f'{p["campo"]}: {p["descricao"]}' for p in graves)
+        raise DicaInvalida(
+            "A dica foi reprovada pela revisão independente."
+            + (f" Problemas graves: {resumo[:900]}" if resumo else "")
+        )
+    return {
+        "approved": True,
+        "provider": resposta.get("provedor", ""),
+        "model": resposta.get("modelo", ""),
+        "family": familia_revisor,
+        "generatorFamily": familia_gerador,
+        "issues": problemas,
+        "reviewVersion": "chocolicia-tip-review-1.0.0",
+    }
+
+
 def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_run: bool = False, publish: bool = False) -> dict:
     if target not in {"preview", "producao"}:
         raise DicaInvalida("target deve ser 'preview' ou 'producao'.")
@@ -283,9 +417,14 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     dados = llm_service.parsear_resposta_padrao(resposta["texto"])
     run_id = os.getenv("GITHUB_RUN_ID", "").strip() or str(uuid4())
     phase = int(os.getenv("AGENT_PHASE", "0"))
-    status = "published" if publish else "draft"
-    payload = montar_payload(dados, topico, resposta, status, run_id)
+    # A dica permanece em rascunho até passar por revisão independente.
+    payload = montar_payload(dados, topico, resposta, "draft", run_id)
     validar_payload(payload)
+    parecer = revisar_payload(payload, resposta)
+    payload["generationMeta"]["editorial"]["automated_validation"] = "approved"
+    payload["generationMeta"]["editorial"]["review"] = parecer
+    payload["reviewStatus"] = "approved"
+    payload["status"] = "published" if publish else "draft"
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUTPUT_DIR / f"dica-{payload['slug']}.json").write_text(
@@ -332,7 +471,48 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
-    resultado = gerar_dica(args.assunto, args.target, args.dry_run, args.publish)
+    try:
+        resultado = gerar_dica(args.assunto, args.target, args.dry_run, args.publish)
+    except Exception as exc:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        (OUTPUT_DIR / "resumo-execucao.md").write_text(
+            "# Execução de dica — Chocolícia\n\n"
+            f"- **Resultado:** falha\n"
+            f"- **Destino:** {args.target}\n"
+            f"- **Etapa:** geração, validação editorial, imagem ou publicação\n"
+            f"- **Motivo:** {type(exc).__name__}: {str(exc)[:1200]}\n",
+            encoding="utf-8",
+        )
+        raise
+
+    payload = resultado["payload"]
+    editorial = payload.get("generationMeta", {}).get("editorial", {})
+    review = editorial.get("review", {})
+    cover = payload.get("generationMeta", {}).get("cover", {})
+    site = resultado.get("site", {})
+    resumo = [
+        "# Execução de dica — Chocolícia",
+        "",
+        f"- **Resultado:** {'publicada' if site.get('status') == 'published' else 'concluída'}",
+        f"- **Destino:** {args.target}",
+        f"- **Dica:** {payload.get('title', '')}",
+        f"- **Slug:** {payload.get('slug', '')}",
+        f"- **Tópico:** {payload.get('topicSlug', '')}",
+        f"- **Status enviado:** {payload.get('status', '')}",
+        f"- **Revisão editorial:** {'aprovada' if review.get('approved') is True else 'não aprovada'}",
+        f"- **Modelo revisor:** {review.get('provider', '')} / {review.get('model', '')}",
+        f"- **Família geradora:** {review.get('generatorFamily', '')}",
+        f"- **Família revisora:** {review.get('family', '')}",
+        f"- **Provedor da capa:** {cover.get('provider', '')}",
+        f"- **Licença da capa:** {cover.get('license', '')}",
+        f"- **Crédito da capa:** {cover.get('attributionText', '')}",
+        f"- **API:** HTTP {site.get('http_status', '')}",
+        f"- **ID no site:** {site.get('id', '')}",
+        f"- **Resposta idempotente:** {site.get('idempotent', '')}",
+        f"- **Dry run:** {args.dry_run}",
+    ]
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUTPUT_DIR / "resumo-execucao.md").write_text("\n".join(resumo) + "\n", encoding="utf-8")
     print(json.dumps(resultado, ensure_ascii=False, indent=2))
     return 0
 

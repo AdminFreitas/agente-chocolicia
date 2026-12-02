@@ -8,6 +8,7 @@ on:
       - feat/dica-articles-site
       - fix/gemini-client-lifecycle
       - fix/tips-editorial-quality-and-images
+      - fix/tips-automated-review-image-validation
 
 permissions:
   contents: read
