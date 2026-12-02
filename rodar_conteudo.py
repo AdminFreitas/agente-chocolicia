@@ -82,19 +82,52 @@ def run(args: argparse.Namespace) -> dict:
                     "Não foi encontrada uma capa stock licenciada. "
                     "Configure PIXABAY_API_KEY ou PEXELS_API_KEY no repositório do agente."
                 )
-        payload, schema_org, slug = build_payload(
-            args.tipo,
-            generated,
-            topic=args.tema,
-            cover=cover,
-            model=modelo,
-            phase=int(os.getenv("AGENT_PHASE", "0")),
-            publish=args.publish,
-            subcategoria=args.subcategoria,
-            assunto=args.assunto,
-            run_id=run_id,
-        )
-        result = {"status": payload["status"], "payload": payload, "provider": resposta.get("provedor"), "model": resposta.get("modelo")}
+        provedor_atual = resposta.get("provedor")
+        modelo_atual = resposta.get("modelo")
+        payload = schema_org = slug = None
+        for tentativa_validacao in range(3):
+            try:
+                payload, schema_org, slug = build_payload(
+                    args.tipo,
+                    generated,
+                    topic=args.tema,
+                    cover=cover,
+                    model=f"{provedor_atual or ''}:{modelo_atual or ''}"[:120],
+                    phase=int(os.getenv("AGENT_PHASE", "0")),
+                    publish=args.publish,
+                    subcategoria=args.subcategoria,
+                    assunto=args.assunto,
+                    run_id=run_id,
+                )
+                break
+            except ValueError as validation_error:
+                if tentativa_validacao >= 2:
+                    raise
+                logger.warning(
+                    "Conteúdo fora do contrato (%s). Solicitando correção ao provedor de IA (%s/2).",
+                    validation_error,
+                    tentativa_validacao + 1,
+                )
+                repair_prompt = (
+                    "Você é um revisor técnico de receitas da Chocolícia. Corrija o JSON abaixo "
+                    "para cumprir integralmente o contrato de receita. Preserve o prato, o título, "
+                    "a intenção culinária e as proporções coerentes. Cada ingrediente deve conter "
+                    "name, quantity e unit não vazios; não invente ingredientes desnecessários. "
+                    "Cada seção deve ter name e items; cada etapa deve ter instruction. "
+                    "Mantenha todos os campos obrigatórios e quantidades plausíveis. "
+                    "Responda SOMENTE com o objeto JSON completo, sem markdown.\n\n"
+                    f"Erro de validação: {validation_error}\n\n"
+                    "JSON a corrigir:\n"
+                    + json.dumps(generated, ensure_ascii=False)
+                )
+                resposta_reparo = llm_service.gerar_texto_com_metadados("criacao", repair_prompt)
+                generated = _json_da_resposta(resposta_reparo["texto"])
+                provedor_atual = resposta_reparo.get("provedor")
+                modelo_atual = resposta_reparo.get("modelo")
+                modelo = f"{provedor_atual or ''}:{modelo_atual or ''}"[:120]
+        if payload is None or schema_org is None or slug is None:
+            raise RuntimeError("Não foi possível validar a receita após as tentativas de correção.")
+        result = {"status": payload["status"], "payload": payload, "provider": provedor_atual, "model": modelo_atual}
         result["meta_description"] = payload["excerpt"]
         if schema_org:
             (output_dir / f"{slug}.schema.jsonld").write_text(
