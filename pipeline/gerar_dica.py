@@ -257,7 +257,8 @@ def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: st
         "agentTopicSlug": topico,
         "tags": [],
         "status": status,
-        "reviewStatus": "approved" if status == "published" else "pending",
+        # Compatibilidade com o contrato antigo; o site atribui o estado final após validação automática.
+        "reviewStatus": "pending",
         "agentIdempotencyKey": hashlib.sha256(f"tip|{topico}|{run_id}".encode("utf-8")).hexdigest(),
         "generationMeta": {
             "run_id": run_id,
