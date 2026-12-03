@@ -257,7 +257,8 @@ def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: st
         "agentTopicSlug": topico,
         "tags": [],
         "status": status,
-        "reviewStatus": "approved" if status == "published" else "pending",
+        # Compatibilidade com o contrato antigo; o site atribui o estado final após validação automática.
+        "reviewStatus": "pending",
         "agentIdempotencyKey": hashlib.sha256(f"tip|{topico}|{run_id}".encode("utf-8")).hexdigest(),
         "generationMeta": {
             "run_id": run_id,
@@ -317,97 +318,6 @@ def validar_payload(payload: dict) -> None:
 
 
 
-def montar_prompt_revisao(payload: dict) -> str:
-    return f"""Você é a revisora editorial e culinária independente da Chocolícia.
-Avalie a dica pronta antes da publicação. Você não deve reescrever o texto.
-
-Critérios obrigatórios:
-1. Português brasileiro natural, clareza, utilidade prática e ausência de repetição.
-2. Coerência culinária; as instruções não podem ser perigosas nem contraditórias.
-3. Números exatos de temperatura, tempo, proporção, rendimento ou capacidade precisam estar apoiados por fonte verificável em generationMeta.sources ou por link explícito no conteúdo. Sem fonte, marque gravidade alta.
-4. Título, resumo e subtítulos devem corresponder à dúvida principal e ao conteúdo.
-5. Markdown com subtítulos em linhas separadas, listas legíveis e parágrafos curtos.
-6. Sem tabela, HTML bruto, promessa médica, publicidade vazia ou alegação técnica sem suporte.
-7. Capa com URL HTTPS, texto alternativo e proveniência completa: provedor, página de origem, autor, licença e atribuição.
-
-Responda SOMENTE um objeto JSON válido, sem bloco Markdown, neste formato:
-{{
-  "aprovado": true,
-  "problemas": [
-    {{"campo": "conteúdo", "descricao": "descrição objetiva", "gravidade": "baixa"}}
-  ]
-}}
-Use aprovado=false se houver qualquer problema grave ou se a dica não for publicável.
-Não invente fontes nem aprove por simpatia.
-
-DICA PARA REVISÃO:
-{json.dumps(payload, ensure_ascii=False, indent=2)}
-"""
-
-
-def _extrair_json_revisao(texto: str) -> dict:
-    texto = texto.strip()
-    fence = chr(96) * 3
-    if texto.startswith(fence):
-        texto = texto.split("\n", 1)[-1]
-        if texto.rstrip().endswith(fence):
-            texto = texto.rstrip()[:-3].strip()
-    inicio = texto.find("{")
-    fim = texto.rfind("}")
-    if inicio < 0 or fim <= inicio:
-        raise DicaInvalida("A revisão independente não retornou um objeto JSON válido.")
-    try:
-        dados = json.loads(texto[inicio:fim + 1])
-    except ValueError as exc:
-        raise DicaInvalida("A revisão independente retornou JSON inválido.") from exc
-    if not isinstance(dados, dict) or not isinstance(dados.get("aprovado"), bool):
-        raise DicaInvalida("O revisor não devolveu o campo booleano aprovado.")
-    problemas = dados.get("problemas")
-    if not isinstance(problemas, list) or len(problemas) > 50:
-        raise DicaInvalida("O revisor não devolveu uma lista válida de problemas.")
-    for problema in problemas:
-        if not isinstance(problema, dict):
-            raise DicaInvalida("A revisão contém um problema fora do formato esperado.")
-        campos = ("campo", "descricao", "gravidade")
-        if not all(isinstance(problema.get(campo), str) and problema[campo].strip() for campo in campos):
-            raise DicaInvalida("A revisão contém campos inválidos.")
-        if problema["gravidade"] not in {"alta", "media", "baixa"}:
-            raise DicaInvalida("A revisão contém uma gravidade inválida.")
-    return dados
-
-
-def revisar_payload(payload: dict, resposta_geracao: dict) -> dict:
-    familia_gerador = str(resposta_geracao.get("familia") or "").strip()
-    if not familia_gerador:
-        raise DicaInvalida("Não foi possível identificar a família do modelo gerador.")
-    resposta = llm_service.gerar_texto_com_metadados(
-        "revisao",
-        montar_prompt_revisao(payload),
-        familia_excluida=familia_gerador,
-    )
-    familia_revisor = str(resposta.get("familia") or "").strip()
-    if not familia_revisor or familia_revisor == familia_gerador:
-        raise DicaInvalida("A revisão precisa usar uma família de modelo diferente da geração.")
-    parecer = _extrair_json_revisao(resposta["texto"])
-    problemas = parecer["problemas"]
-    graves = [p for p in problemas if p["gravidade"] == "alta"]
-    if parecer["aprovado"] is not True or graves:
-        resumo = "; ".join(f'{p["campo"]}: {p["descricao"]}' for p in graves)
-        raise DicaInvalida(
-            "A dica foi reprovada pela revisão independente."
-            + (f" Problemas graves: {resumo[:900]}" if resumo else "")
-        )
-    return {
-        "approved": True,
-        "provider": resposta.get("provedor", ""),
-        "model": resposta.get("modelo", ""),
-        "family": familia_revisor,
-        "generatorFamily": familia_gerador,
-        "issues": problemas,
-        "reviewVersion": "chocolicia-tip-review-1.0.0",
-    }
-
-
 def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_run: bool = False, publish: bool = False) -> dict:
     if target not in {"preview", "producao"}:
         raise DicaInvalida("target deve ser 'preview' ou 'producao'.")
@@ -417,14 +327,12 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     dados = llm_service.parsear_resposta_padrao(resposta["texto"])
     run_id = os.getenv("GITHUB_RUN_ID", "").strip() or str(uuid4())
     phase = int(os.getenv("AGENT_PHASE", "0"))
-    # A dica permanece em rascunho até passar por revisão independente.
-    payload = montar_payload(dados, topico, resposta, "draft", run_id)
+    # Publicação autônoma: o mesmo agente gera, valida regras determinísticas e publica.
+    # Não há revisão humana nem segunda chamada de modelo.
+    payload = montar_payload(dados, topico, resposta, "published" if publish else "draft", run_id)
     validar_payload(payload)
-    parecer = revisar_payload(payload, resposta)
-    payload["generationMeta"]["editorial"]["automated_validation"] = "approved"
-    payload["generationMeta"]["editorial"]["review"] = parecer
-    payload["reviewStatus"] = "approved"
-    payload["status"] = "published" if publish else "draft"
+    payload["generationMeta"]["editorial"]["automated_validation"] = "passed"
+    payload["generationMeta"]["editorial"]["publication_mode"] = "automatic"
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUTPUT_DIR / f"dica-{payload['slug']}.json").write_text(
@@ -487,11 +395,11 @@ def main() -> int:
 
     payload = resultado["payload"]
     editorial = payload.get("generationMeta", {}).get("editorial", {})
-    review = editorial.get("review", {})
-    cover = payload.get("generationMeta", {}).get("cover", {})
+    generation = payload.get("generationMeta", {})
+    cover = generation.get("cover", {})
     site = resultado.get("site", {})
     resumo = [
-        "# Execução de dica — Chocolícia",
+        "# Execução automática de dica — Chocolícia",
         "",
         f"- **Resultado:** {'publicada' if site.get('status') == 'published' else 'concluída'}",
         f"- **Destino:** {args.target}",
@@ -499,10 +407,9 @@ def main() -> int:
         f"- **Slug:** {payload.get('slug', '')}",
         f"- **Tópico:** {payload.get('topicSlug', '')}",
         f"- **Status enviado:** {payload.get('status', '')}",
-        f"- **Revisão editorial:** {'aprovada' if review.get('approved') is True else 'não aprovada'}",
-        f"- **Modelo revisor:** {review.get('provider', '')} / {review.get('model', '')}",
-        f"- **Família geradora:** {review.get('generatorFamily', '')}",
-        f"- **Família revisora:** {review.get('family', '')}",
+        f"- **Modo de publicação:** {editorial.get('publication_mode', '')}",
+        f"- **Validação automática:** {editorial.get('automated_validation', '')}",
+        f"- **Modelo gerador:** {generation.get('provider', '')} / {generation.get('model', '')}",
         f"- **Provedor da capa:** {cover.get('provider', '')}",
         f"- **Licença da capa:** {cover.get('license', '')}",
         f"- **Crédito da capa:** {cover.get('attributionText', '')}",

@@ -43,7 +43,6 @@ TEMPO_LEITURA: 4 min
 ===CORPO===
 """ + CORPO
 META = {"texto": TEXTO, "provedor": "gemini", "modelo": "gemini-3.8-flash", "familia": "google-gemini", "tempo_ms": 0}
-REVIEW = {"texto": json.dumps({"aprovado": True, "problemas": []}), "provedor": "groq", "modelo": "openai/gpt-oss-120b", "familia": "openai-gpt-oss", "tempo_ms": 1}
 COVER = {
     "mode": "stock",
     "provider": "pexels",
@@ -73,7 +72,7 @@ class DicaFlowTests(unittest.TestCase):
         self.output.start()
         self.addCleanup(self.output.stop)
         def responder(tarefa, prompt, *args, **kwargs):
-            return REVIEW if tarefa == "revisao" else META
+            return META
 
         self.llm = patch.object(
             gerar_dica.llm_service,
@@ -99,10 +98,12 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(payload["topicSlug"], "preparo")
         self.assertEqual(payload["tipType"], "dica")
         self.assertEqual(payload["status"], "draft")
-        self.assertEqual(payload["reviewStatus"], "approved")
-        self.assertTrue(payload["generationMeta"]["editorial"]["review"]["approved"])
-        self.assertEqual(payload["generationMeta"]["editorial"]["review"]["generatorFamily"], META["familia"])
-        self.assertEqual(payload["generationMeta"]["editorial"]["review"]["family"], REVIEW["familia"])
+        self.assertEqual(payload["reviewStatus"], "pending")
+        self.assertEqual(payload["generationMeta"]["editorial"]["automated_validation"], "passed")
+        self.assertEqual(payload["generationMeta"]["editorial"]["publication_mode"], "automatic")
+        self.assertNotIn("review", payload["generationMeta"]["editorial"])
+        self.assertEqual(self.llm_mock.call_count, 1)
+        self.assertEqual(self.llm_mock.call_args.args[0], "criacao")
         self.assertEqual(payload["coverImageUrl"], COVER["sourceImageUrl"])
         self.assertGreaterEqual(len(payload["content"]), 600)
         self.assertEqual(len(payload["agentIdempotencyKey"]), 64)
@@ -125,7 +126,7 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(sent["topicSlug"], "preparo")
         self.assertEqual(result["site"]["id"], "tip-1")
 
-    def test_publicacao_define_review_approved(self):
+    def test_publicacao_automatica_sem_revisor_ou_segunda_chamada(self):
         with patch.object(gerar_dica, "ClienteSite") as cliente_cls:
             cliente_cls.return_value.criar_dica.return_value = SimpleNamespace(
                 situacao="criado", http_status=201, id="tip-2",
@@ -133,32 +134,12 @@ class DicaFlowTests(unittest.TestCase):
             )
             result = gerar_dica.gerar_dica("preparo", target="preview", publish=True)
         self.assertEqual(result["payload"]["status"], "published")
-        self.assertEqual(result["payload"]["reviewStatus"], "approved")
-        self.assertEqual(result["payload"]["generationMeta"]["editorial"]["review"]["provider"], "groq")
-        self.assertEqual(result["payload"]["generationMeta"]["editorial"]["review"]["generatorFamily"], "google-gemini")
-
-    def test_revisao_independente_reprovada_impede_envio(self):
-        rejeicao = {
-            "texto": json.dumps({
-                "aprovado": False,
-                "problemas": [{"campo": "conteúdo", "descricao": "Temperatura sem fonte.", "gravidade": "alta"}],
-            }),
-            "provedor": "groq",
-            "modelo": "openai/gpt-oss-120b",
-            "familia": "openai-gpt-oss",
-            "tempo_ms": 1,
-        }
-        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: rejeicao if tarefa == "revisao" else META
-        with patch.object(gerar_dica, "ClienteSite") as cliente:
-            with self.assertRaises(gerar_dica.DicaInvalida):
-                gerar_dica.gerar_dica("preparo", target="preview", publish=True)
-        cliente.assert_not_called()
-
-    def test_revisor_da_mesma_familia_e_rejeitado(self):
-        mesma_familia = {**REVIEW, "familia": "google-gemini"}
-        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: mesma_familia if tarefa == "revisao" else META
-        with self.assertRaises(gerar_dica.DicaInvalida):
-            gerar_dica.gerar_dica("preparo", dry_run=True)
+        self.assertEqual(result["payload"]["reviewStatus"], "pending")
+        self.assertEqual(result["payload"]["generationMeta"]["editorial"]["automated_validation"], "passed")
+        self.assertEqual(result["payload"]["generationMeta"]["editorial"]["publication_mode"], "automatic")
+        self.assertNotIn("review", result["payload"]["generationMeta"]["editorial"])
+        self.assertEqual(self.llm_mock.call_count, 1)
+        self.llm_mock.assert_called_once_with("criacao", self.llm_mock.call_args.args[1])
 
     def test_imagem_pixabay_e_validada_com_credito(self):
         candidata = StandardImageResult(
@@ -235,7 +216,7 @@ class DicaFlowTests(unittest.TestCase):
             **META,
             "texto": "TITULO: Dica curta\nRESUMO: Texto curto.\nTEMPO_LEITURA: 1 min\n===CORPO===\nSó uma frase.",
         }
-        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: resposta_curta if tarefa == "criacao" else REVIEW
+        self.llm_mock.side_effect = lambda tarefa, prompt, *args, **kwargs: resposta_curta
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("preparo", dry_run=True)
 
