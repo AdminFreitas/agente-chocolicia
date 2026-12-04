@@ -9,6 +9,7 @@ from agente_receitas.agents.editor import Falha, ResultadoCriacao
 from agente_receitas.integration.adaptador_receita import montar_payload_receita, montar_payload_receita_legada
 from agente_receitas.integration.cliente_site import ClienteSite, ContratoInvalido, ErroSite
 from agente_receitas.services.imagem_service import escolher_capa
+from agente_receitas.services.image_providers.storage import preparar_imagem_webp_base64
 from agente_receitas.validators import ResultadoValidacao, validar_conteudo
 
 
@@ -119,23 +120,46 @@ def gerar_receita(deps: DependenciasReceita, pauta: dict, *, fase: int, run_id: 
             return ResultadoReceita("error", "geracao_imagem", "IMG-GENERATE", ficha=ficha, criacao=criacao, revisao=revisao, seo=seo_result, imagem=imagem, motivos=[str(exc)])
     status = "published" if publicar and not dry_run and fase >= 1 else "draft"
     cover_image_url = None
+    cover_image_data_base64 = None
+    cover_payload = imagem.cover
     if getattr(deps.cliente, "contract", "v1") != "legacy":
         imagem_bytes = getattr(imagem, "conteudo", None)
-        if isinstance(imagem_bytes, (bytes, bytearray)) and getattr(deps.cliente, "upload_images", False) and hasattr(deps.cliente, "upload_imagem"):
-            try:
-                cover_image_url = deps.cliente.upload_imagem(
-                    bytes(imagem_bytes), content_type=(imagem.meta or {}).get("mime", "image/jpeg"),
-                    alt=conteudo["texto_alt_imagem"], nome=f"{criacao.conteudo['titulo']}.jpg",
-                )
-            except Exception as exc:
-                return ResultadoReceita("error", "upload_imagem", "IMG-UPLOAD", ficha=ficha, criacao=criacao, revisao=revisao, seo=seo_result, imagem=imagem, motivos=[str(exc)])
+        if not isinstance(imagem_bytes, (bytes, bytearray)):
+            return ResultadoReceita(
+                "error", "imagem_payload", "IMG-UPLOAD",
+                ficha=ficha, criacao=criacao, revisao=revisao,
+                seo=seo_result, imagem=imagem,
+                motivos=["a capa não trouxe bytes para armazenamento permanente"],
+            )
+        try:
+            cover_image_data_base64, dados_webp = preparar_imagem_webp_base64(bytes(imagem_bytes))
+            meta_imagem = imagem.meta or {}
+            cover_payload = {
+                **(imagem.cover or {}),
+                "licenseUrl": meta_imagem.get("license_url"),
+                "authorUrl": meta_imagem.get("author_url"),
+                "providerImageId": meta_imagem.get("provider_image_id"),
+                "verifiedFile": {
+                    "width": dados_webp["width"],
+                    "height": dados_webp["height"],
+                    "mime": dados_webp["mime"],
+                    "sha256": dados_webp["sha256"],
+                },
+            }
+        except Exception as exc:
+            return ResultadoReceita(
+                "error", "imagem_payload", "IMG-UPLOAD",
+                ficha=ficha, criacao=criacao, revisao=revisao,
+                seo=seo_result, imagem=imagem,
+                motivos=[type(exc).__name__],
+            )
     try:
         if getattr(deps.cliente, "contract", "v1") == "legacy":
             payload = montar_payload_receita_legada(
                 conteudo, pauta=pauta, ficha=ficha, cover=imagem.cover, status=status
             )
         else:
-            payload = montar_payload_receita(conteudo, pauta=pauta, ficha=ficha, cover=imagem.cover, run_id=run_id, fase=fase, modelo=criacao.modelo, prompt_version=criacao.prompt_version, catalogo=deps.catalogo, status=status, validators_version=validators_version, cover_image_url=cover_image_url)
+            payload = montar_payload_receita(conteudo, pauta=pauta, ficha=ficha, cover=cover_payload, run_id=run_id, fase=fase, modelo=criacao.modelo, prompt_version=criacao.prompt_version, catalogo=deps.catalogo, status=status, validators_version=validators_version, cover_image_url=cover_image_url, cover_image_data_base64=cover_image_data_base64)
     except ContratoInvalido as exc:
         return ResultadoReceita("rejected", "contrato", "API-01", ficha=ficha, criacao=criacao, revisao=revisao, seo=seo_result, imagem=imagem, motivos=[str(exc)])
     try:
