@@ -158,22 +158,47 @@ def _repair_one(
 
     provider = str(cover.get("provider", "")).lower()
     source_page = str(cover.get("sourcePageUrl", ""))
+    stored_source = cover.get("sourceImageUrl")
     if provider == "pixabay":
         media_id = _id_pixabay(source_page)
-        if not media_id or not pixabay_key:
-            return "pixabay_id_or_key_missing"
-        fresh_url = _pixabay_image(client, media_id, pixabay_key)
+        if not media_id:
+            return "pixabay_source_page_invalid"
         allowed_hosts = ("pixabay.com", "cdn.pixabay.com")
+        refresh_url = _pixabay_image(client, media_id, pixabay_key) if pixabay_key else None
     elif provider == "pexels":
         media_id = _id_pexels(source_page)
-        if not media_id or not pexels_key:
-            return "pexels_id_or_key_missing"
-        fresh_url = _pexels_image(client, media_id, pexels_key)
+        if not media_id:
+            return "pexels_source_page_invalid"
         allowed_hosts = ("images.pexels.com",)
+        refresh_url = _pexels_image(client, media_id, pexels_key) if pexels_key else None
     else:
         return "provider_not_supported"
 
-    downloaded = baixar_imagem_em_memoria(fresh_url, hosts_permitidos=allowed_hosts)
+    # Primeiro tenta a URL original já registrada na proveniência. Assim a
+    # restauração não depende de uma segunda chave de API quando a origem ainda
+    # está acessível. Se ela falhar, usa a API do provedor para renovar a URL.
+    candidates: list[str] = []
+    if isinstance(stored_source, str):
+        parsed_source = urlparse(stored_source)
+        if parsed_source.scheme == "https" and parsed_source.hostname in allowed_hosts:
+            candidates.append(stored_source)
+    if refresh_url and refresh_url not in candidates:
+        candidates.append(refresh_url)
+    if not candidates:
+        return f"{provider}_source_unavailable"
+
+    downloaded = None
+    last_download_error: Exception | None = None
+    for candidate in candidates:
+        try:
+            downloaded = baixar_imagem_em_memoria(candidate, hosts_permitidos=allowed_hosts)
+            break
+        except Exception as exc:
+            last_download_error = exc
+    if downloaded is None:
+        log.warning("Não foi possível baixar a capa %s (%s)", slug, type(last_download_error).__name__)
+        return f"{provider}_download_failed"
+    fresh_url = downloaded.url_final
     encoded, _ = preparar_imagem_webp_base64(downloaded.conteudo)
 
     response = client.post(
