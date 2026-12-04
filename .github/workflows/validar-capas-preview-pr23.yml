@@ -1,4 +1,4 @@
-name: Verificar capa publicada no Preview (PR 23, temporário)
+name: Verificar todas as capas antigas em Production (somente leitura)
 
 on:
   push:
@@ -9,106 +9,102 @@ permissions:
   contents: read
 
 concurrency:
-  group: chocolicia-preview-image-validation-pr23
+  group: chocolicia-production-image-audit
   cancel-in-progress: true
 
 jobs:
-  verify-existing-preview-recipe:
+  verify-production-recipe-images:
     if: github.repository == 'AdminFreitas/agente-chocolicia' && github.ref == 'refs/heads/test/preview-images-pr23-20261204'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
-      # Destino e slug fixos: somente leitura no Preview da PR #23.
-      SITE_BASE_URL: https://chocolicia-git-fix-normalize-215601-chocoliciaartedosdoces-9565.vercel.app
-      RECIPE_SLUG: mousse-de-chocolate-validacao-de-imagem-pr-23
+      SITE_BASE_URL: https://www.chocolicia.site
 
     steps:
-      - name: Confirmar origem fixa do teste
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verificar listagem, detalhes, HTML e arquivos de imagem em Production
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os
-          from urllib.parse import urlparse
-          expected_host = "chocolicia-git-fix-normalize-215601-chocoliciaartedosdoces-9565.vercel.app"
-          expected_slug = "mousse-de-chocolate-validacao-de-imagem-pr-23"
-          url = urlparse(os.environ["SITE_BASE_URL"])
-          assert url.scheme == "https" and url.hostname == expected_host and url.path in ("", "/"), "Destino inesperado"
-          assert os.environ["RECIPE_SLUG"] == expected_slug, "Slug inesperado"
-          print("Destino fixo confirmado: Preview da PR #23. Teste somente de leitura.")
-          PY
+          import json
+          import re
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
 
-      - name: Verificar API pública da receita
-        id: recipe
-        shell: bash
-        run: |
-          set -euo pipefail
-          api_headers="$(mktemp)"
-          recipe_json="$(mktemp)"
-          status="$(curl --silent --show-error --max-time 30 --dump-header "$api_headers" --output "$recipe_json" --write-out '%{http_code}' "${SITE_BASE_URL}/api/recipes/${RECIPE_SLUG}")"
-          echo "GET /api/recipes/${RECIPE_SLUG}: HTTP ${status}"
-          test "$status" = "200"
-          python - "$recipe_json" "$GITHUB_OUTPUT" <<'PY'
-          import json, os, sys
-          data = json.load(open(sys.argv[1], encoding="utf-8"))
-          assert data.get("slug") == os.environ["RECIPE_SLUG"], "Slug retornado diferente"
-          assert data.get("status") == "published", "Receita não está publicada no Preview"
-          url = data.get("coverImageUrl", "")
-          assert url.startswith("https://") and ".public.blob.vercel-storage.com/" in url, "Capa não é URL HTTPS do Blob"
-          cover = data.get("generationMeta", {}).get("cover", {})
-          assert cover.get("storage", {}).get("contentType") == "image/webp", "Metadado do Blob não indica WebP"
-          with open(sys.argv[2], "a", encoding="utf-8") as out:
-              out.write(f"cover_url={url}\n")
-          print("API: receita publicada, URL HTTPS no Blob e metadados WebP confirmados.")
-          PY
+          base = "https://www.chocolicia.site"
+          headers = {
+              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+              "Accept": "text/html,application/json,image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+              "Referer": base + "/receitas",
+          }
 
-      - name: Verificar HTML pré-renderizado e img src
-        shell: bash
-        run: |
-          set -euo pipefail
-          page_headers="$(mktemp)"
-          page_html="$(mktemp)"
-          status="$(curl --silent --show-error --max-time 30 --dump-header "$page_headers" --output "$page_html" --write-out '%{http_code}' "${SITE_BASE_URL}/receitas/${RECIPE_SLUG}")"
-          echo "GET /receitas/${RECIPE_SLUG}: HTTP ${status}"
-          test "$status" = "200"
-          python - "$page_html" "$COVER_URL" <<'PY'
-          import html, re, sys
-          page = open(sys.argv[1], encoding="utf-8").read()
-          expected = sys.argv[2]
-          match = re.search(r'<img\b[^>]*\bsrc="([^"]+)"', page, re.I)
-          assert match, "HTML não contém img src"
-          src = html.unescape(match.group(1))
-          assert src.startswith("https://"), f"src não absoluto: {src}"
-          assert src == expected, "img src difere da URL da API"
-          assert "Receita não encontrada" not in page, "HTML retornou receita ausente"
-          print("HTML: img src HTTPS absoluto e idêntico ao coverImageUrl da API.")
-          PY
-        env:
-          COVER_URL: ${{ steps.recipe.outputs.cover_url }}
+          def get(url, accept=None):
+              request_headers = dict(headers)
+              if accept:
+                  request_headers["Accept"] = accept
+              req = urllib.request.Request(url, headers=request_headers)
+              try:
+                  response = urllib.request.urlopen(req, timeout=45)
+                  return response.status, response.headers, response.read()
+              except urllib.error.HTTPError as exc:
+                  return exc.code, exc.headers, exc.read()
 
-      - name: Baixar a imagem e validar HTTP, MIME e assinatura WebP
-        shell: bash
-        env:
-          COVER_URL: ${{ steps.recipe.outputs.cover_url }}
-        run: |
-          set -euo pipefail
-          image_file="$(mktemp)"
-          image_result="$(mktemp)"
-          curl --location --silent --show-error --max-time 60 --output "$image_file" \
-            --write-out '%{http_code}\t%{content_type}\t%{size_download}\n' "$COVER_URL" > "$image_result"
-          cat "$image_result"
-          python - "$image_result" "$image_file" <<'PY'
-          import os, sys
-          status, mime, size = open(sys.argv[1], encoding="utf-8").read().strip().split("\t")
-          path = sys.argv[2]
-          with open(path, "rb") as image:
-              signature = image.read(12)
-          assert status == "200", f"Imagem respondeu HTTP {status}"
-          assert mime.lower().startswith("image/"), f"MIME inválido: {mime}"
-          assert mime.lower() == "image/webp", f"MIME esperado image/webp, recebido {mime}"
-          assert int(size) > 1000 and os.path.getsize(path) > 1000, "Arquivo vazio ou incompleto"
-          assert signature[:4] == b"RIFF" and signature[8:12] == b"WEBP", "Assinatura do arquivo não é WebP"
-          print(f"Imagem confirmada: HTTP {status}, MIME {mime}, {size} bytes, assinatura WebP válida.")
-          PY
+          status, page_headers, page_body = get(base + "/receitas", "text/html")
+          assert status == 200, f"/receitas respondeu HTTP {status}"
+          page = page_body.decode("utf-8", errors="replace")
+          assert "Receitas para adoçar o seu dia" in page, "Página pública de receitas inesperada"
 
-          echo "Verificação somente de leitura concluída no Preview; nenhum POST foi executado."
+          status, api_headers, api_body = get(base + "/api/recipes?limit=24", "application/json")
+          assert status == 200, f"API de listagem respondeu HTTP {status}"
+          listing = json.loads(api_body.decode("utf-8"))
+          recipes = listing.get("items") or []
+          assert recipes, "A API pública não retornou receitas"
+          print(f"LISTAGEM: HTTP 200; {len(recipes)} receitas retornadas.")
+
+          failures = []
+          for recipe in recipes:
+              slug = recipe.get("slug", "")
+              title = recipe.get("title", slug)
+              cover_url = recipe.get("coverImageUrl", "")
+              try:
+                  parsed = urllib.parse.urlparse(cover_url)
+                  assert parsed.scheme == "https" and parsed.netloc, "coverImageUrl não é HTTPS absoluto"
+
+                  api_status, _, detail_body = get(base + "/api/recipes/" + urllib.parse.quote(slug, safe=""), "application/json")
+                  assert api_status == 200, f"API detalhe HTTP {api_status}"
+                  detail = json.loads(detail_body.decode("utf-8"))
+                  assert detail.get("slug") == slug, "Slug de detalhe divergente"
+                  assert detail.get("status") == "published", "Receita não publicada"
+                  assert detail.get("coverImageUrl") == cover_url, "URL da capa difere entre listagem e detalhe"
+
+                  page_status, _, html_body = get(base + "/receitas/" + urllib.parse.quote(slug, safe=""), "text/html")
+                  assert page_status == 200, f"Página detalhe HTTP {page_status}"
+                  html = html_body.decode("utf-8", errors="replace")
+                  img_srcs = [urllib.parse.unquote(value) for value in re.findall(r'<img\\b[^>]*\\bsrc="([^"]+)"', html, flags=re.I)]
+                  assert cover_url in img_srcs, "HTML não contém a URL HTTPS da capa retornada pela API"
+                  assert not any(value == parsed.path.rsplit("/", 1)[-1] for value in img_srcs), "HTML contém src somente com nome de arquivo"
+
+                  image_status, image_headers, image_body = get(cover_url, "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                  mime = image_headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                  assert image_status == 200, f"Arquivo da imagem respondeu HTTP {image_status}"
+                  assert mime.startswith("image/"), f"MIME inválido: {mime or '(ausente)'}"
+                  assert len(image_body) > 1000, f"Arquivo da imagem muito pequeno ({len(image_body)} bytes)"
+
+                  print(f"OK | {slug} | API 200 | página 200 | imagem 200 | {mime} | {len(image_body)} bytes")
+              except Exception as exc:
+                  failures.append((slug, str(exc)))
+                  print(f"FALHA | {slug} | {exc}")
+
+          print(f"RESUMO: {len(recipes) - len(failures)}/{len(recipes)} capas passaram.")
+          if failures:
+              for slug, reason in failures:
+                  print(f"PRECISA CORRIGIR | {slug} | {reason}")
+              sys.exit(1)
+          print("Todas as capas das receitas publicadas passaram. Nenhuma gravação ou alteração de dados foi executada.")
+          PY
