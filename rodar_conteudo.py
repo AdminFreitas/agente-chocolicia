@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 
 from integration.content import build_payload, prompt_for, slugify
 from services.image_providers.selector import ImageSelector
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria, preparar_imagem_webp_base64
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.integration.contratos import ReceitaV1
 from services import llm_service
@@ -57,10 +58,11 @@ def run(args: argparse.Namespace) -> dict:
         modelo = f"{resposta.get('provedor', '')}:{resposta.get('modelo', '')}"[:120]
 
         # Buscar uma imagem real licenciada automaticamente nos provedores configurados.
-        # Não exige CHOCOLICIA_COVER_JSON nem grava arquivos locais: apenas envia a URL
-        # HTTPS e os metadados de proveniência para a API do site.
+        # Não exige CHOCOLICIA_COVER_JSON: seleciona uma imagem licenciada e prepara
+        # o arquivo para armazenamento persistente no Vercel Blob do site.
         cover_raw = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
         cover = json.loads(cover_raw) if cover_raw else None
+        selector = ImageSelector()
         if cover is None:
             ingredients = [
                 str(item.get("name", "")).strip()
@@ -69,7 +71,7 @@ def run(args: argparse.Namespace) -> dict:
                 for item in section.get("items", [])
                 if isinstance(item, dict) and item.get("name")
             ]
-            cover = ImageSelector().buscar_e_armazenar_imagem(
+            cover = selector.buscar_e_armazenar_imagem(
                 titulo=str(generated.get("title", args.tema)),
                 categoria=args.subcategoria or "confeitaria",
                 subcategoria=args.subcategoria or "",
@@ -82,6 +84,35 @@ def run(args: argparse.Namespace) -> dict:
                     "Não foi encontrada uma capa stock licenciada. "
                     "Configure PIXABAY_API_KEY ou PEXELS_API_KEY no repositório do agente."
                 )
+
+        # O site Production exige o arquivo da capa para armazená-lo no Vercel Blob.
+        # Baixa apenas do host autorizado pelo provedor selecionado, valida o arquivo
+        # e gera WebP/base64 dentro do limite do contrato compartilhado.
+        provider_name = str(cover.get("provider", "")).strip().lower()
+        # A interface ImageProvider atual não declara IMAGE_HOSTS. Use uma
+        # allowlist explícita por provedor, sem confiar em atributo inexistente.
+        hosts_por_provedor = {
+            "pixabay": ("pixabay.com", "cdn.pixabay.com"),
+            "pexels": ("images.pexels.com",),
+            "wikimedia": ("upload.wikimedia.org",),
+            # Openverse agrega hosts de terceiros; só aceitamos domínios conhecidos.
+            "openverse": (
+                "upload.wikimedia.org",
+                "images.unsplash.com",
+                "live.staticflickr.com",
+                "images.pexels.com",
+                "cdn.pixabay.com",
+            ),
+        }
+        allowed_hosts = hosts_por_provedor.get(provider_name)
+        if not allowed_hosts:
+            raise RuntimeError(f"Provedor de capa sem allowlist de download: {provider_name or 'vazio'}.")
+        downloaded = baixar_imagem_em_memoria(
+            str(cover["sourceImageUrl"]),
+            hosts_permitidos=allowed_hosts,
+        )
+        cover_image_data_base64, verified_file = preparar_imagem_webp_base64(downloaded.conteudo)
+        cover["verifiedFile"] = verified_file
         provedor_atual = resposta.get("provedor")
         modelo_atual = resposta.get("modelo")
         payload = schema_org = slug = None
@@ -99,6 +130,7 @@ def run(args: argparse.Namespace) -> dict:
                     assunto=args.assunto,
                     run_id=run_id,
                 )
+                payload["coverImageDataBase64"] = cover_image_data_base64
                 break
             except ValueError as validation_error:
                 if tentativa_validacao >= 2:
