@@ -9,15 +9,15 @@ on:
   workflow_dispatch:
     inputs:
       tema:
-        description: "Tema da receita"
+        description: "Deixe automatico para o agente escolher uma pauta inédita"
         type: string
-        required: true
-        default: "bolo de chocolate"
+        required: false
+        default: "automatico"
       subcategoria:
-        description: "Slug da subcategoria cadastrada no site"
+        description: "Opcional; vazio permite que o agente escolha a subcategoria"
         type: string
-        required: true
-        default: "bolos-de-chocolate"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -32,8 +32,8 @@ jobs:
     timeout-minutes: 30
     env:
       TARGET: producao
-      TEMA: ${{ inputs.tema || vars.RECIPE_TOPIC || 'bolo de chocolate' }}
-      SUBCATEGORIA: ${{ inputs.subcategoria || vars.RECIPE_SUBCATEGORY || 'bolos-de-chocolate' }}
+      TEMA: ${{ inputs.tema || 'automatico' }}
+      SUBCATEGORIA: ${{ inputs.subcategoria || '' }}
       AGENT_PHASE: "1"
       AGENT_ENABLED: "true"
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -104,5 +104,13 @@ jobs:
               for field in ("situacao", "http_status", "slug"):
                   if response.get(field) is not None:
                       print(f"{field}: {response[field]}")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as output:
+              output.write(f"- Tema escolhido: {result.get('topic', 'não informado')}\\n")
+              output.write(f"- Subcategoria: {result.get('subcategory', 'não informada')}\\n")
+              output.write(f"- Receita: {((result.get('payload') or {}).get('title') or 'não gerada')}\\n")
+              if isinstance(response, dict):
+                  output.write(f"- API: HTTP {response.get('http_status', 'não informado')}\\n")
+                  output.write(f"- Situação: {response.get('situacao', 'não informada')}\\n")
           PY
           fi
