@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: chocolicia-preview-image-validation-pr23
@@ -57,15 +56,6 @@ jobs:
           print("Destino fixo validado: Preview da PR #23. Production não é um destino permitido.")
           PY
 
-      - name: Emitir identidade OIDC para o Preview protegido
-        id: oidc
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken();
-            core.setSecret(token);
-            core.setOutput('token', token);
-
       - name: Instalar dependências do agente
         uses: actions/setup-python@v5
         with:
@@ -79,8 +69,6 @@ jobs:
 
       - name: Gerar e publicar receita técnica de teste no Preview
         id: publish
-        env:
-          VERCEL_TRUSTED_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -129,7 +117,6 @@ jobs:
 
       - name: Verificar API, HTML da página e imagem pública
         env:
-          VERCEL_TRUSTED_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
           RECIPE_SLUG: ${{ steps.publish.outputs.slug }}
         shell: bash
         run: |
@@ -143,7 +130,6 @@ jobs:
           image_result="$(mktemp)"
 
           curl --fail --silent --show-error --dump-header "$api_headers" --output "$recipe_json" \
-            --header "x-vercel-trusted-oidc-idp-token: ${VERCEL_TRUSTED_OIDC_TOKEN}" \
             "${SITE_BASE_URL}/api/recipes/${RECIPE_SLUG}"
 
           python - "$recipe_json" "$RECIPE_SLUG" <<'PY'
@@ -161,7 +147,6 @@ jobs:
           PY
 
           curl --fail --silent --show-error --dump-header "$page_headers" --output "$page_html" \
-            --header "x-vercel-trusted-oidc-idp-token: ${VERCEL_TRUSTED_OIDC_TOKEN}" \
             "${SITE_BASE_URL}/receitas/${RECIPE_SLUG}"
 
           python - "$page_html" "$recipe_json" <<'PY'
