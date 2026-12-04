@@ -1,9 +1,11 @@
 name: Gerar dica (Chocolícia)
 
-# Geração automática de dicas com publicação direta no site Production.
+# Horário em Brasília, fora do início da hora para reduzir atraso/descarte pelo scheduler.
+# O timezone é explícito para não depender de conversão manual para UTC.
 on:
   schedule:
-    - cron: "0 12 * * 2,5"
+    - cron: "23 9 * * 2,5"
+      timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
       assunto:
@@ -23,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agente-chocolicia-gerar
+  group: agente-chocolicia-dicas
   cancel-in-progress: false
 
 jobs:
@@ -52,6 +54,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Registrar contexto do agendamento
+        shell: bash
+        run: |
+          {
+            echo "## Geração automática de dica"
+            echo "- Evento: ${GITHUB_EVENT_NAME}"
+            echo "- Agendamento: terça e sexta às 09:23 America/Sao_Paulo"
+            echo "- Run ID: ${GITHUB_RUN_ID}"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Início (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -75,10 +89,13 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Execução de geração de dica"
-            echo "- Evento: \`$GITHUB_EVENT_NAME\`"
-            echo "- Run ID: \`$GITHUB_RUN_ID\`"
-            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "## Resultado da execução de dica"
+            echo "- Evento: ${GITHUB_EVENT_NAME}"
+            echo "- Agendamento: terça e sexta às 09:23 America/Sao_Paulo"
+            echo "- Conclusão do job: ${{ job.status }}"
+            echo "- Run ID: ${GITHUB_RUN_ID}"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Finalizada (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -f output/resumo-execucao.md ]; then
             tee -a "$GITHUB_STEP_SUMMARY" < output/resumo-execucao.md
