@@ -2,41 +2,66 @@
 
 ## Princípio
 
-O agente gera e valida receitas e dicas. O site autentica, persiste e apresenta o conteúdo. O agente não acessa diretamente o banco Neon do site.
+O agente escolhe pautas, pesquisa, gera, valida e publica receitas e dicas de forma autônoma. O site autentica o agente, valida o contrato, persiste e apresenta o conteúdo. O agente nunca acessa diretamente o banco Neon do site.
 
-O escopo do agente é **somente receitas e dicas**. Artigos, técnicas e matérias não fazem parte do projeto.
+Não existe revisão humana, aprovação manual, pergunta ao usuário ou disparo individual obrigatório por publicação. O usuário administra a operação; os workflows agendados executam o trabalho.
 
 ## Receitas
 
-O ponto de entrada operacional é `rodar_conteudo.py`. O envio ocorre por `POST /api/recipes`, autenticado com Bearer igual a `RECIPES_AGENT_TOKEN` no site.
+O ponto de entrada utilizado pelo workflow agendado é `rodar_conteudo.py`. A execução diária chama o agente com `--tema automatico --send --publish`; o agente escolhe tema e subcategoria a partir da taxonomia compatível com a API do site, consulta as receitas publicadas recentemente para evitar repetição, gera o conteúdo e envia para `POST /api/recipes`.
 
-O payload precisa seguir `shared/recipes.ts` (`recipeInputSchema`) no repositório `AdminFreitas/chocolicia`. Campos críticos:
-- `category`: uma das categorias definidas pelo site; o agente deriva a categoria a partir de `subcategorySlug`.
-- `coverImageUrl`: URL pública HTTPS da imagem.
+A API autentica com Bearer igual a `RECIPES_AGENT_TOKEN` no site. O handler autenticado publica diretamente em Production, define `status=published` e `publishedAt`, valida o contrato e a chave de idempotência, armazena a capa no Vercel Blob e persiste a receita.
+
+Campos importantes do contrato `shared/recipes.ts`:
+- `category` e `subcategorySlug`: categorias e subcategorias aceitas pelo site.
+- `coverImageUrl` e `coverImageDataBase64`: capa HTTPS e bytes usados para armazenamento permanente.
 - `coverImageAlt`, `ingredients`, `steps`, `prepTimeMin`, `servings` e `difficulty`.
-- `agentIdempotencyKey`: chave SHA-256 obrigatória pelo handler e enviada no corpo JSON. O cabeçalho `Idempotency-Key` é redundante; o servidor usa o campo JSON.
-- `generationMeta`: inclui `run_id`, `topic_slug`, versão de prompt e proveniência da capa.
+- `agentIdempotencyKey`: chave obrigatória para impedir duplicação.
+- `generationMeta`: proveniência da imagem e metadados da geração.
 
-O endpoint não seleciona schema por `X-Contract-Version`; o servidor valida diretamente `recipeInputSchema`. O cliente não deve tratar o cabeçalho de versão como mecanismo de compatibilidade.
+A receita só é bloqueada por falha técnica real do contrato, falha de geração, imagem inválida/licença não comprovada ou erro de persistência. Ingredientes culinários comuns não são bloqueados por alergias individuais. O agente não pergunta nem tenta inferir condições médicas do leitor.
 
 ### Imagens
 
-O site atual não oferece `POST /api/uploads`. O procedimento `catalog.upload` é uma mutation tRPC protegida por `adminProcedure`, não uma rota de upload autenticada pelo token do agente.
-
-Até existir uma rota própria de upload para o agente, o fluxo de receitas aceita somente imagem stock com URL HTTPS pública e proveniência verificada. A URL é enviada em `coverImageUrl`; os créditos ficam em `generationMeta.cover`. Imagem gerada em bytes não pode ser enviada ao site por este contrato.
+O workflow busca automaticamente imagens stock nos provedores configurados. A capa passa por validação do arquivo, formato, domínio, licença, autoria e crédito e é armazenada de forma permanente no Vercel Blob pelo endpoint oficial do site.
 
 ## Dicas
 
-O fluxo de dicas é iniciado por `python -m pipeline.gerar_dica`. O agente envia para `POST /api/tips`, autenticado por Bearer igual a `TIPS_AGENT_TOKEN` ou ao token compartilhado `RECIPES_AGENT_TOKEN`.
+O ponto de entrada é `python -m pipeline.gerar_dica`. O workflow agendado chama `--assunto automatico --target producao --publish`. O próprio agente escolhe um dos tópicos ativos, gera a dica, valida o conteúdo e a imagem e envia para `POST /api/tips`.
 
-O payload contém `title`, `excerpt`, `content`, `tipType`, `topicSlug`, `status`, `reviewStatus`, `generationMeta` e `agentIdempotencyKey`. A chave é enviada no corpo JSON. O status padrão é `draft`; a publicação exige seleção explícita no workflow Preview.
+O site autentica por Bearer com `TIPS_AGENT_TOKEN` ou o token compartilhado `RECIPES_AGENT_TOKEN`. Para publicação automática, o agente envia `status=published`, `generationMeta.editorial.automated_validation=passed` e `publication_mode=automatic`. A API então define `reviewStatus=approved` como estado técnico automático de compatibilidade e grava `publishedAt`; não existe aprovação humana.
 
-## Execução segura
+A publicação só é impedida por falha objetiva de contrato, conteúdo estruturalmente inválido, imagem sem proveniência/licença verificável, autenticação ou persistência.
 
-Os workflows de receitas e dicas são manuais e fixados no Preview. Os padrões são `dry_run=true` e `publish=false`. Não há workflow legado de publicação direta em Production.
+## Execução autônoma em Production
 
-O agente chama somente a API do site; não utiliza conexão direta ao Neon nem publica conteúdo por commits no repositório do site.
+Os workflows ativos são:
+- `.github/workflows/gerar-receitas.yml`: todos os dias, às 08h17 em `America/Sao_Paulo`.
+- `.github/workflows/gerar-dicas.yml`: terças e sextas, às 09h23 em `America/Sao_Paulo`.
 
-## Validação
+Ambos executam diretamente em Production e publicam. O evento `schedule` é o mecanismo normal de operação. `workflow_dispatch` existe apenas para administração e diagnóstico; não é requisito para publicação diária. Os workflows definem no próprio ambiente as variáveis técnicas necessárias e usam GitHub Secrets para credenciais.
 
-Testes unitários validam o formato local dos payloads e a montagem das requisições, mas não comprovam persistência real no Neon nem publicação pública. Essa comprovação exige execução autorizada no Preview, primeiro com uma dica em rascunho e depois com uma receita em rascunho, verificando resposta da API, registro persistido e replay idempotente.
+`dry-run`, rascunho e Preview são recursos de desenvolvimento/teste. Não são o modo padrão dos agendamentos de Production.
+
+## Proteções técnicas
+
+Permanecem obrigatórios:
+- autenticação do agente pela API;
+- validação estrutural e do contrato;
+- integridade de ingredientes, quantidades e passos culinários;
+- idempotência contra duplicatas;
+- validação de imagem, licença, autoria e crédito;
+- confirmação de resposta da API e registro do resultado.
+
+Essas proteções são automáticas e não dependem de autorização humana por publicação.
+
+## Diagnóstico e aceite
+
+Teste unitário, PR integrada, workflow ativo ou deploy pronto não comprovam publicação. O aceite operacional de cada fluxo exige, separadamente:
+1. execução real com evento `schedule`;
+2. workflow concluído com sucesso;
+3. resposta de criação/publicação da API;
+4. novo conteúdo em Production no Neon;
+5. conteúdo visível em `/receitas` ou `/dicas`.
+
+Uma falha deve gerar registro com a etapa e o erro, permitir nova tentativa automática quando transitória e alertar o responsável. Não deve exigir que o usuário volte a disparar o agente.

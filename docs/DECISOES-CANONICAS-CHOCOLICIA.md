@@ -1,66 +1,63 @@
 # Decisões canônicas do projeto Chocolícia
 
-> Este documento prevalece sobre instruções conflitantes nos documentos antigos. A documentação herdada do DigitalTech e as especificações anteriores que contrariem estas decisões devem ser corrigidas ou removidas durante a consolidação da Etapa 3.
+Este documento prevalece sobre documentação histórica ou instruções conflitantes.
 
 ## Objetivo e responsabilidade
 
-O repositório `agente-chocolicia` contém o agente responsável por gerar, validar e enviar receitas e dicas culinárias da Chocolícia.
+O repositório `agente-chocolicia` contém o agente responsável por escolher pautas, pesquisar, gerar, validar e publicar automaticamente receitas e dicas culinárias da Chocolícia.
 
-**Quem gera o conteúdo é o agente.** O backend do site recebe, armazena e apresenta o conteúdo; não substitui o agente nem executa uma segunda geração paralela. O agente envia o conteúdo ao site pela API. Não grava diretamente no banco Neon do site.
+**A autonomia é requisito funcional.** Os workflows agendados devem iniciar, gerar e publicar em Production sem disparo, autorização, aprovação ou revisão humana por conteúdo. Não existe etapa obrigatória de revisão humana, janela de veto, teste prático ou aprovação manual. O usuário administra o sistema; não opera cada publicação.
 
-A publicação automática faz parte do funcionamento esperado. Não existe etapa obrigatória de revisão humana, aprovação manual, janela de veto ou teste prático de receita antes da publicação. A validação automática do próprio agente continua responsável por conferir estrutura, coerência culinária, campos obrigatórios e contrato da API.
+O backend recebe o conteúdo pela API, valida o contrato, persiste e apresenta. O agente não grava diretamente no banco Neon do site e o backend não gera conteúdo em paralelo.
 
 ## Escopo editorial
 
-O agente produz:
-- receitas;
-- dicas culinárias.
-
-Não produz notícias, artigos de tecnologia, feeds RSS de tecnologia ou pautas de programação, cibersegurança, cloud e assuntos semelhantes.
+O agente produz receitas e dicas culinárias. Não produz notícias ou conteúdo de tecnologia.
 
 ## Ingredientes, alergias e saúde
 
-A receita deve informar corretamente os ingredientes, quantidades, unidades e modo de preparo.
+A Chocolícia não é serviço médico ou nutricional. O agente não pergunta sobre alergias de leitores, não tenta inferir alergias, não faz triagem clínica, não mantém catálogo de alérgenos para bloquear receitas e não exige avisos médicos genéricos.
 
-A Chocolícia não identifica alergias individuais dos leitores, não mantém catálogo de alérgenos para bloquear receitas, não classifica receitas como seguras para pessoas específicas e não recomenda marcas ou substituições por motivos médicos.
+Ingredientes culinários usuais — inclusive leite, ovos, trigo, amendoim, castanhas, camarão e outros — podem ser utilizados normalmente. A mera presença de qualquer ingrediente não é motivo de rejeição. A lista de ingredientes e suas quantidades deve ser apresentada com clareza; a decisão de preparar e consumir cabe ao leitor.
 
-A escolha dos ingredientes e a decisão de preparar ou consumir a receita cabem ao leitor. Se uma receita pede leite, camarão, ovos ou qualquer outro ingrediente, esse ingrediente deve constar normalmente na lista. Não se deve bloquear a receita porque alguém pode ser alérgico a um ingrediente.
+Não fazer diagnósticos, prescrições, promessas de cura ou alegações terapêuticas. Isso não impede receitas culinárias comuns nem dicas de preparo.
 
-Não inserir avisos médicos genéricos, advertências clínicas, aconselhamento nutricional ou instruções para diagnosticar condições de saúde. O projeto é um site de receitas, não um serviço médico ou nutricional.
+## Validação automática permitida
 
-O agente não deve fazer alegações terapêuticas ou promessas de cura, tratamento ou benefício médico. Isso não impede conteúdo culinário comum nem a publicação de receitas com ingredientes usuais.
+A validação existe para qualidade e integridade, não para substituir a decisão do leitor ou uma aprovação humana. Deve verificar:
+- JSON, campos obrigatórios e contrato da API;
+- ingredientes, quantidades e unidades compreensíveis;
+- coerência entre ingredientes e modo de preparo;
+- sequência, tempos, temperaturas e rendimento culinariamente plausíveis;
+- originalidade, SEO, imagem e metadados técnicos.
 
-## Qualidade culinária
+Não podem bloquear publicação:
+- presença de ingrediente que possa causar alergia;
+- ausência de informação sobre alergias do leitor;
+- ausência de aprovação humana;
+- falta de acionamento manual;
+- classificação clínica ou tentativa de adivinhar condição de saúde do leitor.
 
-A validação automática deve se concentrar em:
-- coerência entre ingredientes, quantidades e etapas;
-- clareza e sequência do modo de preparo;
-- plausibilidade culinária de tempos, temperaturas e rendimento;
-- integridade do JSON e aderência ao contrato do site;
-- originalidade do texto e qualidade editorial;
-- SEO, imagem e metadados exigidos pelo contrato.
-
-Uma falha de qualidade culinária ou de estrutura pode impedir o envio até que o agente corrija o conteúdo. A mera presença de um ingrediente que possa causar alergia não é falha.
+A autenticação da API, a idempotência, os limites técnicos contra duplicação e a integridade do payload permanecem ativos. Essas proteções não são gates editoriais nem autorização humana.
 
 ## Arquitetura de execução
 
-1. Os pontos de entrada do agente coordenam receitas e dicas por fluxos separados.
-2. Os módulos de pauta, pesquisa culinária, geração, validação, SEO e imagem são reutilizáveis e compartilhados quando apropriado.
-3. Um serviço de IA central controla a ordem de provedores e registra o provedor e modelo efetivamente utilizados.
-4. O agente publica pelo cliente/API oficial da Chocolícia.
-5. O site valida o contrato, persiste os dados e os apresenta. Não gera o conteúdo em paralelo.
-6. O histórico operacional do agente pode ficar em banco próprio; o banco do site só é acessado por sua API.
+1. O agendamento inicia o agente automaticamente.
+2. O agente escolhe a pauta sem exigir pauta manual.
+3. O agente pesquisa e gera o conteúdo.
+4. O próprio agente executa validação técnica automática e corrige erros recuperáveis.
+5. O agente publica pela API oficial da Chocolícia.
+6. O sistema registra o resultado e tenta novamente falhas transitórias.
+7. O conteúdo publicado fica disponível no site.
 
-O Ollama está temporariamente fora do escopo operacional. Não é requisito para consolidar a arquitetura nem para continuar as correções. Não executar novas tentativas de configuração do Ollama nesta etapa.
-
-## Limites operacionais desta etapa
-
-As alterações devem permanecer na branch `fix/gemini-client-lifecycle`. Testes unitários automatizados da PR podem ser executados para validar as correções. Não fazer merge, não executar geração ou publicação real, não alterar Neon, não aplicar migrações e não fazer deploy sem autorização explícita do responsável pelo projeto.
+O fluxo não pode terminar silenciosamente em rascunho, dry-run, pauta vazia ou condição manual. Se não conseguir publicar, deve registrar a etapa, o motivo e emitir alerta operacional.
 
 ## Provedores de IA
 
-Nesta etapa, o fallback operacional utiliza somente provedores em nuvem, na ordem definida por `FALLBACK_ORDER` (padrão: Gemini, Groq e OpenRouter). Ollama está fora do escopo operacional: não é configurado nos workflows, não integra o catálogo de modelos aprovados e não participa do runtime desta etapa. Não configurar nem exigir `OLLAMA_BASE_URL`.
+A ordem padrão de fallback é Gemini, Groq e OpenRouter. O agente utiliza provedores em nuvem com credenciais disponíveis. Ollama não é requisito operacional.
 
-## Execução e publicação
+## Operação
 
-O agente Python gera, valida e envia receitas e dicas pela API Chocolícia. Os workflows apenas acionam o agente; o backend do site não gera conteúdo em paralelo. A validação automática é responsabilidade do agente. Nesta etapa, os workflows operam somente no Preview e enviam rascunhos; publicação e Production permanecem fora desta validação.
+Os workflows agendados em `.github/workflows/` são os responsáveis pela execução autônoma em Production. A publicação automática é o comportamento padrão. Gatilhos manuais são opcionais para administração e diagnóstico e não substituem nem condicionam os cron jobs.
+
+Nenhuma documentação antiga pode impor Preview-only, dry-run obrigatório, rascunho obrigatório, aprovação humana, autorização individual ou proibição de publicação em Production. Ao encontrar uma instrução histórica conflitante, ela deve ser considerada obsoleta e corrigida.

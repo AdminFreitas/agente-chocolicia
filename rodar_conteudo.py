@@ -12,9 +12,10 @@ import sys
 import uuid
 from pathlib import Path
 
+import httpx
 from dotenv import load_dotenv
 
-from integration.content import build_payload, prompt_for, slugify
+from integration.content import SUBCATEGORIA_CATEGORIA, build_payload, prompt_for, slugify
 from services.image_providers.selector import ImageSelector
 from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria, preparar_imagem_webp_base64
 from agente_receitas.integration.cliente_site import ClienteSite
@@ -38,6 +39,103 @@ def _json_da_resposta(texto: str) -> dict:
     return dados
 
 
+def _listar_receitas_recentes(base_url: str) -> list[dict]:
+    """Consulta a vitrine pública para evitar pautas repetidas; falha de leitura não interrompe o agente."""
+    if not base_url:
+        return []
+    try:
+        response = httpx.get(
+            base_url.rstrip("/") + "/api/recipes?limit=24",
+            headers={"Accept": "application/json"},
+            timeout=12,
+        )
+        response.raise_for_status()
+        data = response.json()
+        items = data.get("items", []) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            return []
+        return [
+            {
+                "title": str(item.get("title", "")).strip(),
+                "slug": str(item.get("slug", "")).strip(),
+            }
+            for item in items
+            if isinstance(item, dict) and (item.get("title") or item.get("slug"))
+        ]
+    except Exception as exc:
+        logger.warning(
+            "Não foi possível consultar receitas publicadas para evitar repetição (%s). "
+            "A escolha automática continuará.",
+            type(exc).__name__,
+        )
+        return []
+
+
+def _selecionar_pauta(args: argparse.Namespace, base_url: str) -> tuple[str, str]:
+    """Escolhe automaticamente tema e subcategoria, sem depender de inputs manuais."""
+    tema_solicitado = (getattr(args, "tema", None) or "automatico").strip()
+    subcategoria_solicitada = (getattr(args, "subcategoria", None) or "").strip() or None
+
+    if tema_solicitado.lower() != "automatico" and subcategoria_solicitada:
+        if subcategoria_solicitada not in SUBCATEGORIA_CATEGORIA:
+            raise ValueError(f"Subcategoria '{subcategoria_solicitada}' não existe no contrato do site.")
+        return tema_solicitado, subcategoria_solicitada
+
+    candidatas = {
+        slug: categoria
+        for slug, categoria in SUBCATEGORIA_CATEGORIA.items()
+        if not subcategoria_solicitada or slug == subcategoria_solicitada
+    }
+    if not candidatas:
+        raise ValueError(f"Subcategoria '{subcategoria_solicitada}' não existe no contrato do site.")
+
+    recentes = _listar_receitas_recentes(base_url)
+    recent_titles = [item["title"] for item in recentes if item.get("title")]
+    recent_slugs = {
+        item.get("slug") or slugify(item.get("title", ""))
+        for item in recentes
+        if item.get("slug") or item.get("title")
+    }
+    opcoes = [
+        {"subcategory_slug": slug, "category": categoria}
+        for slug, categoria in candidatas.items()
+    ]
+
+    tema_fixo = tema_solicitado if tema_solicitado.lower() != "automatico" else None
+    prompt = (
+        "Você é o planejador editorial autônomo da Chocolícia, um portal de receitas e confeitaria. "
+        "Escolha a próxima pauta de receita sem pedir tema ou autorização ao usuário. "
+        "Prefira variedade de preparos e ingredientes e evite repetir conteúdos já publicados. "
+        "Escolha exatamente uma subcategoria da lista permitida e produza um tema específico e publicável.\n"
+        f"Subcategorias permitidas (use o slug exatamente como escrito): {json.dumps(opcoes, ensure_ascii=False)}\n"
+        f"Receitas recentemente publicadas que devem ser evitadas: {json.dumps(recent_titles, ensure_ascii=False)}\n"
+        f"Slugs recentes que devem ser evitados: {json.dumps(sorted(recent_slugs), ensure_ascii=False)}\n"
+        f"Tema solicitado pelo operador, caso exista: {tema_fixo or 'nenhum; escolha autonomamente'}\n"
+        "Retorne somente JSON válido neste formato: "
+        '{"tema":"nome específico da receita","subcategoria":"slug permitido"}. '
+        "Não retorne explicações, Markdown, avisos ou campos adicionais."
+    )
+
+    for tentativa in range(2):
+        resposta = llm_service.gerar_texto_com_metadados("criacao", prompt)
+        escolha = _json_da_resposta(resposta["texto"])
+        tema = tema_fixo or str(escolha.get("tema", "")).strip()
+        subcategoria = str(escolha.get("subcategoria", "")).strip()
+        if not 5 <= len(tema) <= 120:
+            raise ValueError("O planejador não retornou um tema de receita válido.")
+        if subcategoria not in candidatas:
+            raise ValueError("O planejador retornou uma subcategoria fora da taxonomia permitida.")
+        if slugify(tema) not in recent_slugs:
+            logger.info("Pauta selecionada automaticamente: %s (%s)", tema, subcategoria)
+            return tema, subcategoria
+        prompt += (
+            f"\nA tentativa anterior repetiu uma pauta existente ({tema!r}). "
+            "Escolha outro tema e mantenha a subcategoria permitida."
+        )
+
+    raise ValueError("O planejador repetiu uma receita existente após duas tentativas; nenhuma publicação foi enviada.")
+
+
 def run(args: argparse.Namespace) -> dict:
     load_dotenv()
     run_id = os.getenv("GITHUB_RUN_ID", "").strip() or str(uuid.uuid4())
@@ -52,6 +150,9 @@ def run(args: argparse.Namespace) -> dict:
         if args.publish and not (os.getenv("SITE_TOKEN_PUBLISH") or os.getenv("CHOCOLICIA_TOKEN_PUBLISH") or os.getenv("RECIPES_AGENT_TOKEN")):
             raise RuntimeError("Token de publicação SITE_TOKEN_PUBLISH não configurado.")
 
+        base_url = os.getenv("SITE_BASE_URL", "").strip()
+        args.tema, args.subcategoria = _selecionar_pauta(args, base_url)
+        logger.info("Pauta automática definida: tema=%s subcategoria=%s", args.tema, args.subcategoria)
         prompt = prompt_for(args.tipo, args.tema, args.subcategoria, args.assunto)
         resposta = llm_service.gerar_texto_com_metadados("criacao", prompt)
         generated = _json_da_resposta(resposta["texto"])
@@ -159,7 +260,14 @@ def run(args: argparse.Namespace) -> dict:
                 modelo = f"{provedor_atual or ''}:{modelo_atual or ''}"[:120]
         if payload is None or schema_org is None or slug is None:
             raise RuntimeError("Não foi possível validar a receita após as tentativas de correção.")
-        result = {"status": payload["status"], "payload": payload, "provider": provedor_atual, "model": modelo_atual}
+        result = {
+            "status": payload["status"],
+            "topic": args.tema,
+            "subcategory": args.subcategoria,
+            "payload": payload,
+            "provider": provedor_atual,
+            "model": modelo_atual,
+        }
         result["meta_description"] = payload["excerpt"]
         if schema_org:
             (output_dir / f"{slug}.schema.jsonld").write_text(
@@ -198,7 +306,7 @@ def run(args: argparse.Namespace) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tipo", choices=("receita",), default="receita")
-    parser.add_argument("--tema", required=True)
+    parser.add_argument("--tema", default="automatico")
     parser.add_argument("--subcategoria")
     parser.add_argument("--assunto")
     parser.add_argument("--send", action="store_true")
