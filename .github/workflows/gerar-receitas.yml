@@ -60,9 +60,5 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Restaurar capas históricas para o Blob da Chocolícia
-        continue-on-error: true
-        run: python -m agente_receitas.scripts.reparar_capas
-
       - name: Gerar e publicar receita em Production
         run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish
