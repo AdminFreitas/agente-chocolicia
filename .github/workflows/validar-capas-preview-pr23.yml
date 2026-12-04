@@ -1,4 +1,4 @@
-name: Validar capas de receitas no Preview (PR 23, temporário)
+name: Verificar capa publicada no Preview (PR 23, temporário)
 
 on:
   push:
@@ -13,166 +13,102 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  publish-and-verify:
+  verify-existing-preview-recipe:
     if: github.repository == 'AdminFreitas/agente-chocolicia' && github.ref == 'refs/heads/test/preview-images-pr23-20261204'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     env:
-      # Destino fixo: alias do deployment Preview da PR #23. Não aceitar override.
-      TARGET: preview
+      # Destino e slug fixos: somente leitura no Preview da PR #23.
       SITE_BASE_URL: https://chocolicia-git-fix-normalize-215601-chocoliciaartedosdoces-9565.vercel.app
-      AGENT_ENABLED: "true"
-      AGENT_PHASE: "1"
-      CONTRACT_VERSION: "1"
-      FALLBACK_ORDER: gemini,groq,openrouter
-      SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      RECIPE_SLUG: mousse-de-chocolate-validacao-de-imagem-pr-23
 
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Confirmar destino Preview e segredos necessários
+      - name: Confirmar origem fixa do teste
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
           import os
           from urllib.parse import urlparse
-          expected = "chocolicia-git-fix-normalize-215601-chocoliciaartedosdoces-9565.vercel.app"
+          expected_host = "chocolicia-git-fix-normalize-215601-chocoliciaartedosdoces-9565.vercel.app"
+          expected_slug = "mousse-de-chocolate-validacao-de-imagem-pr-23"
           url = urlparse(os.environ["SITE_BASE_URL"])
-          assert os.environ["TARGET"] == "preview", "TARGET precisa ser preview"
-          assert url.scheme == "https" and url.hostname == expected and url.path in ("", "/"), "Destino inesperado; nenhum POST foi feito"
-          assert os.environ.get("RECIPES_AGENT_TOKEN"), "RECIPES_AGENT_TOKEN ausente"
-          assert any(os.environ.get(k) for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY")), "Nenhum provedor de texto configurado"
-          assert any(os.environ.get(k) for k in ("PIXABAY_API_KEY", "PEXELS_API_KEY")), "Nenhum provedor de imagem configurado"
-          print("Destino fixo validado: Preview da PR #23. Production não é um destino permitido.")
+          assert url.scheme == "https" and url.hostname == expected_host and url.path in ("", "/"), "Destino inesperado"
+          assert os.environ["RECIPE_SLUG"] == expected_slug, "Slug inesperado"
+          print("Destino fixo confirmado: Preview da PR #23. Teste somente de leitura.")
           PY
 
-      - name: Instalar dependências do agente
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-
-      - name: Instalar pacotes Python
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Gerar e publicar receita técnica de teste no Preview
-        id: publish
-        shell: bash
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import argparse
-          import json
-          import os
-          import re
-          import sys
-          from rodar_conteudo import run
-
-          # Chave idempotente estável para que qualquer repetição não crie outra receita de teste.
-          os.environ["GITHUB_RUN_ID"] = "preview-pr23-image-validation-pr23"
-          args = argparse.Namespace(
-              tipo="receita",
-              tema="Receita técnica de teste de imagem — validação de capas da PR 23 (Preview)",
-              subcategoria="mousses",
-              assunto="Conteúdo temporário de validação técnica; não destinado à produção",
-              send=True,
-              publish=True,
-          )
-          result = run(args)
-          payload = result.get("payload") or {}
-          site = result.get("site_response") or {}
-          slug = payload.get("slug") or site.get("slug") or ""
-          summary = {
-              "result": result.get("status"),
-              "slug": slug,
-              "provider": result.get("provider"),
-              "model": result.get("model"),
-              "api_status": site.get("http_status"),
-              "published_status": site.get("status"),
-              "response_slug": site.get("slug"),
-              "recipe_id": site.get("id"),
-          }
-          print(json.dumps(summary, ensure_ascii=False))
-          if result.get("status") != "published" or site.get("status") != "published":
-              print("Publicação no Preview não foi confirmada.", file=sys.stderr)
-              sys.exit(1)
-          if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-              print("Slug ausente ou inválido.", file=sys.stderr)
-              sys.exit(1)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"slug={slug}\n")
-          PY
-
-      - name: Verificar API, HTML da página e imagem pública
-        env:
-          RECIPE_SLUG: ${{ steps.publish.outputs.slug }}
+      - name: Verificar API pública da receita
+        id: recipe
         shell: bash
         run: |
           set -euo pipefail
           api_headers="$(mktemp)"
           recipe_json="$(mktemp)"
-          page_headers="$(mktemp)"
-          page_html="$(mktemp)"
-          image_file="$(mktemp)"
-          image_headers="$(mktemp)"
-          image_result="$(mktemp)"
-
-          curl --fail --silent --show-error --dump-header "$api_headers" --output "$recipe_json" \
-            "${SITE_BASE_URL}/api/recipes/${RECIPE_SLUG}"
-
-          python - "$recipe_json" "$RECIPE_SLUG" <<'PY'
-          import json, re, sys
+          status="$(curl --silent --show-error --max-time 30 --dump-header "$api_headers" --output "$recipe_json" --write-out '%{http_code}' "${SITE_BASE_URL}/api/recipes/${RECIPE_SLUG}")"
+          echo "GET /api/recipes/${RECIPE_SLUG}: HTTP ${status}"
+          test "$status" = "200"
+          python - "$recipe_json" "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))
-          slug = sys.argv[2]
-          assert data.get("slug") == slug, "API retornou slug inesperado"
+          assert data.get("slug") == os.environ["RECIPE_SLUG"], "Slug retornado diferente"
           assert data.get("status") == "published", "Receita não está publicada no Preview"
           url = data.get("coverImageUrl", "")
-          assert url.startswith("https://"), "coverImageUrl não é HTTPS absoluto"
-          assert ".public.blob.vercel-storage.com/" in url, "Capa não foi persistida no Blob"
-          print("API confirmou receita publicada e coverImageUrl HTTPS no Blob.")
-          with open("/tmp/chocolicia-preview-cover-url", "w", encoding="utf-8") as f:
-              f.write(url)
+          assert url.startswith("https://") and ".public.blob.vercel-storage.com/" in url, "Capa não é URL HTTPS do Blob"
+          cover = data.get("generationMeta", {}).get("cover", {})
+          assert cover.get("storage", {}).get("contentType") == "image/webp", "Metadado do Blob não indica WebP"
+          with open(sys.argv[2], "a", encoding="utf-8") as out:
+              out.write(f"cover_url={url}\n")
+          print("API: receita publicada, URL HTTPS no Blob e metadados WebP confirmados.")
           PY
 
-          curl --fail --silent --show-error --dump-header "$page_headers" --output "$page_html" \
-            "${SITE_BASE_URL}/receitas/${RECIPE_SLUG}"
-
-          python - "$page_html" "$recipe_json" <<'PY'
-          import html, json, re, sys
+      - name: Verificar HTML pré-renderizado e img src
+        shell: bash
+        run: |
+          set -euo pipefail
+          page_headers="$(mktemp)"
+          page_html="$(mktemp)"
+          status="$(curl --silent --show-error --max-time 30 --dump-header "$page_headers" --output "$page_html" --write-out '%{http_code}' "${SITE_BASE_URL}/receitas/${RECIPE_SLUG}")"
+          echo "GET /receitas/${RECIPE_SLUG}: HTTP ${status}"
+          test "$status" = "200"
+          python - "$page_html" "$COVER_URL" <<'PY'
+          import html, re, sys
           page = open(sys.argv[1], encoding="utf-8").read()
-          recipe = json.load(open(sys.argv[2], encoding="utf-8"))
+          expected = sys.argv[2]
           match = re.search(r'<img\b[^>]*\bsrc="([^"]+)"', page, re.I)
-          assert match, "HTML não contém a imagem da receita"
+          assert match, "HTML não contém img src"
           src = html.unescape(match.group(1))
-          assert src.startswith("https://"), f"HTML serviu src não absoluto: {src}"
-          assert src == recipe.get("coverImageUrl"), "src da página difere da URL da API"
-          assert "Receita não encontrada" not in page, "HTML retornou página de receita ausente"
-          print("HTML confirmou img src HTTPS absoluto, igual ao coverImageUrl da API.")
+          assert src.startswith("https://"), f"src não absoluto: {src}"
+          assert src == expected, "img src difere da URL da API"
+          assert "Receita não encontrada" not in page, "HTML retornou receita ausente"
+          print("HTML: img src HTTPS absoluto e idêntico ao coverImageUrl da API.")
           PY
+        env:
+          COVER_URL: ${{ steps.recipe.outputs.cover_url }}
 
-          COVER_URL="$(cat /tmp/chocolicia-preview-cover-url)"
-          curl --location --silent --show-error --dump-header "$image_headers" --output "$image_file" \
-            --write-out '%{http_code}\t%{content_type}\n' "$COVER_URL" > "$image_result"
+      - name: Baixar a imagem e validar HTTP, MIME e assinatura WebP
+        shell: bash
+        env:
+          COVER_URL: ${{ steps.recipe.outputs.cover_url }}
+        run: |
+          set -euo pipefail
+          image_file="$(mktemp)"
+          image_result="$(mktemp)"
+          curl --location --silent --show-error --max-time 60 --output "$image_file" \
+            --write-out '%{http_code}\t%{content_type}\t%{size_download}\n' "$COVER_URL" > "$image_result"
           cat "$image_result"
           python - "$image_result" "$image_file" <<'PY'
-          import sys
-          status, mime = open(sys.argv[1], encoding="utf-8").read().strip().split("\t", 1)
+          import os, sys
+          status, mime, size = open(sys.argv[1], encoding="utf-8").read().strip().split("\t")
+          path = sys.argv[2]
+          with open(path, "rb") as image:
+              signature = image.read(12)
           assert status == "200", f"Imagem respondeu HTTP {status}"
           assert mime.lower().startswith("image/"), f"MIME inválido: {mime}"
-          assert __import__("os").path.getsize(sys.argv[2]) > 1000, "Arquivo de imagem vazio ou pequeno demais"
-          print(f"Imagem confirmada: HTTP {status}, MIME {mime}.")
+          assert mime.lower() == "image/webp", f"MIME esperado image/webp, recebido {mime}"
+          assert int(size) > 1000 and os.path.getsize(path) > 1000, "Arquivo vazio ou incompleto"
+          assert signature[:4] == b"RIFF" and signature[8:12] == b"WEBP", "Assinatura do arquivo não é WebP"
+          print(f"Imagem confirmada: HTTP {status}, MIME {mime}, {size} bytes, assinatura WebP válida.")
           PY
 
-          echo "Validação funcional concluída somente no Preview."
+          echo "Verificação somente de leitura concluída no Preview; nenhum POST foi executado."
