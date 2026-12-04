@@ -48,7 +48,8 @@ def _id_pexels(source_page_url: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _pixabay_image(client: httpx.Client, media_id: str, api_key: str) -> str:
+def _pixabay_image_candidates(client: httpx.Client, media_id: str, api_key: str) -> list[str]:
+    """Return fresh URLs for the exact Pixabay image id, highest resolution first."""
     data = _get_json(
         client,
         "https://pixabay.com/api/",
@@ -70,12 +71,24 @@ def _pixabay_image(client: httpx.Client, media_id: str, api_key: str) -> str:
     if not hit:
         raise ValueError("pixabay_original_id_not_found")
     page_url = str(hit.get("pageURL") or "")
-    if not page_url or media_id not in page_url:
+    if _id_pixabay(page_url) != media_id:
         raise ValueError("pixabay_page_id_mismatch")
-    image_url = hit.get("largeImageURL") or hit.get("fullHDURL") or hit.get("imageURL")
-    if not isinstance(image_url, str) or urlparse(image_url).hostname not in {"pixabay.com", "cdn.pixabay.com"}:
+
+    allowed_hosts = {"pixabay.com", "cdn.pixabay.com"}
+    # Pixabay URLs stored in older records may be time-limited. Refresh from
+    # the provider's exact original image ID, and try every high-resolution
+    # rendition in order before falling back to the stale URL already stored.
+    candidates: list[str] = []
+    for field in ("fullHDURL", "imageURL", "largeImageURL"):
+        value = hit.get(field)
+        if not isinstance(value, str) or not value:
+            continue
+        parsed = urlparse(value)
+        if parsed.scheme == "https" and (parsed.hostname or "").lower() in allowed_hosts and value not in candidates:
+            candidates.append(value)
+    if not candidates:
         raise ValueError("pixabay_image_url_invalid")
-    return image_url
+    return candidates
 
 
 def _pexels_image(client: httpx.Client, media_id: str, api_key: str) -> str:
@@ -159,16 +172,17 @@ def _repair_one(
     provider = str(cover.get("provider", "")).lower()
     source_page = str(cover.get("sourcePageUrl", ""))
     stored_source = cover.get("sourceImageUrl")
+    refresh_urls: list[str] = []
     if provider == "pixabay":
         media_id = _id_pixabay(source_page)
         if not media_id:
             return "pixabay_source_page_invalid"
         allowed_hosts = ("pixabay.com", "cdn.pixabay.com")
         try:
-            refresh_url = _pixabay_image(client, media_id, pixabay_key) if pixabay_key else None
+            refresh_urls = _pixabay_image_candidates(client, media_id, pixabay_key) if pixabay_key else []
         except Exception as exc:
             log.warning("Não foi possível renovar URL Pixabay de %s (%s)", slug, type(exc).__name__)
-            refresh_url = None
+            refresh_urls = []
     elif provider == "pexels":
         media_id = _id_pexels(source_page)
         if not media_id:
@@ -176,38 +190,40 @@ def _repair_one(
         allowed_hosts = ("images.pexels.com",)
         try:
             refresh_url = _pexels_image(client, media_id, pexels_key) if pexels_key else None
+            refresh_urls = [refresh_url] if refresh_url else []
         except Exception as exc:
             log.warning("Não foi possível renovar URL Pexels de %s (%s)", slug, type(exc).__name__)
             refresh_url = None
+            refresh_urls = []
     else:
         return "provider_not_supported"
 
-    # Primeiro tenta a URL original já registrada na proveniência. Assim a
-    # restauração não depende de uma segunda chave de API quando a origem ainda
-    # está acessível. Se ela falhar, usa a API do provedor para renovar a URL.
-    candidates: list[str] = []
+    # URLs do provedor são temporárias. Tenta primeiro as URLs renovadas
+    # pela API para o MESMO ID de imagem; só depois tenta a URL histórica.
+    candidates: list[str] = list(refresh_urls)
     if isinstance(stored_source, str):
         parsed_source = urlparse(stored_source)
-        if parsed_source.scheme == "https" and (parsed_source.hostname or "").lower() in allowed_hosts:
+        if parsed_source.scheme == "https" and (parsed_source.hostname or "").lower() in allowed_hosts and stored_source not in candidates:
             candidates.append(stored_source)
-    if refresh_url and refresh_url not in candidates:
-        candidates.append(refresh_url)
     if not candidates:
         return f"{provider}_source_unavailable"
 
     downloaded = None
+    encoded = None
     last_download_error: Exception | None = None
     for candidate in candidates:
         try:
-            downloaded = baixar_imagem_em_memoria(candidate, hosts_permitidos=allowed_hosts)
+            candidate_download = baixar_imagem_em_memoria(candidate, hosts_permitidos=allowed_hosts)
+            candidate_encoded, _ = preparar_imagem_webp_base64(candidate_download.conteudo)
+            downloaded = candidate_download
+            encoded = candidate_encoded
             break
         except Exception as exc:
             last_download_error = exc
-    if downloaded is None:
-        log.warning("Não foi possível baixar a capa %s (%s)", slug, type(last_download_error).__name__)
+    if downloaded is None or encoded is None:
+        log.warning("Não foi possível baixar/processar a capa %s (%s)", slug, type(last_download_error).__name__)
         return f"{provider}_download_failed"
     fresh_url = downloaded.url_final
-    encoded, _ = preparar_imagem_webp_base64(downloaded.conteudo)
 
     response = client.post(
         f"{base_url}/api/recipes/repair-cover",
@@ -259,6 +275,10 @@ def main() -> int:
             log.info("Capa %s: %s", slug, result)
 
     log.info("Resumo de restauração: %s", totals)
+    failures = {key: count for key, count in totals.items() if key not in {"restored", "already_persistent"}}
+    if failures:
+        log.error("A restauração não foi concluída para todos os registros: %s", failures)
+        return 1
     return 0
 
 
