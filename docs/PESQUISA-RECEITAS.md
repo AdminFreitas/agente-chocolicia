@@ -138,10 +138,11 @@ Para as demais famílias, as razões são **curadas por uma pessoa**, uma única
 ### 8.1 Aviso ao leitor
 
 - A receita lista seus ingredientes, com quantidades. É com essa lista que o leitor decide se pode consumir.
-- O projeto **não detecta, não classifica e não lista alérgenos**.
-- Toda receita traz, no **final**, o aviso fixo e igual para todas (texto em `01-ARQUITETURA.md`, seção 8.5): conferir a lista de ingredientes e os rótulos, considerar alergias e intolerâncias, e lembrar que a compra dos produtos e a decisão de consumo são de responsabilidade de quem prepara.
-- O texto da receita nunca afirma "sem glúten", "sem lactose", "hipoalergênico", "para celíacos" ou "seguro para alérgicos".
-- Ingredientes industrializados de composição variável (chocolate, fermento, aromatizantes) ganham a orientação "confira o rótulo" na própria receita.
+- Não perguntar ao leitor sobre alergias, não inferir condições individuais e não fazer triagem clínica.
+- Não acrescentar aviso médico genérico sobre alergias ou intolerâncias.
+- Não bloquear, rejeitar ou alterar uma receita pela presença de qualquer ingrediente culinário comum.
+- Listar os ingredientes e quantidades normalmente. A decisão de preparar ou consumir cabe ao leitor.
+- Não fazer alegações terapêuticas ou promessas de cura; isso não impede receitas culinárias comuns.
 
 ### 8.2 Etiquetas de dieta
 
@@ -216,9 +217,9 @@ A ficha segue para o Chef IA somente se:
 - [ ] Todas as quantidades foram normalizadas e conferidas contra `config/conversoes.json`.
 - [ ] Nenhum ingrediente crítico tem divergência sem decisão registrada.
 - [ ] Nenhuma razão de sanidade foi violada.
-- [ ] Etiquetas de dieta foram calculadas pelo catálogo e o texto não contém alegações proibidas ("sem glúten", "sem lactose", "seguro para alérgicos").
-- [ ] Todos os ingredientes resolvem no catálogo (Fase 1).
-- [ ] Os sinais de risco calculados por código têm entrada na base curada `config/seguranca.json` (sem entrada, a pauta é rejeitada).
+- [ ] As etiquetas editoriais opcionais, quando utilizadas, correspondem aos ingredientes declarados.
+- [ ] Os ingredientes e as quantidades estão completos e coerentes.
+- [ ] Orientações de preparo e conservação, quando necessárias, são culinárias e baseadas em informação técnica confiável; não são triagem médica do leitor.
 - [ ] Rendimento coerente com as quantidades.
 - [ ] A ficha traz diferencial e as referências para o registro.
 
@@ -245,5 +246,5 @@ Se algum item falhar, o agente tenta uma segunda rodada de pesquisa (uma vez). S
 | Conferir `config/conversoes.json` | Uma vez, contra tabelas de conversão publicadas (sem teste de receita) |
 | Definir razões de sanidade por família de receita | Curadoria por pessoa, uma única vez; sem curadoria, a família fica desabilitada |
 | Limites de similaridade e critérios de aprovação | Definidos em `08-VALIDACAO.md`; calibrar com o conjunto de referência |
-| Base de segurança `config/seguranca.json` | Curadoria por pessoa, a partir de fontes oficiais, para as famílias da Fase 1 |
+| Conteúdo culinário | O agente usa informações técnicas confiáveis quando incluir orientações de preparo e conservação; não exige curadoria ou aprovação humana por receita |
 | Monitoramento pós-publicação | Canal para o leitor avisar erros e rotina de despublicação; planejar em `07-PUBLICACAO.md` e `08-VALIDACAO.md` |
