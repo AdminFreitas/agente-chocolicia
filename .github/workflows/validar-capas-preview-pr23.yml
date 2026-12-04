@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: chocolicia-preview-image-validation-pr23
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   publish-and-verify:
@@ -92,6 +92,8 @@ jobs:
           import sys
           from rodar_conteudo import run
 
+          # Chave idempotente estável para que qualquer repetição não crie outra receita de teste.
+          os.environ["GITHUB_RUN_ID"] = "preview-pr23-image-validation-pr23"
           args = argparse.Namespace(
               tipo="receita",
               tema="Receita técnica de teste de imagem — validação de capas da PR 23 (Preview)",
@@ -137,6 +139,7 @@ jobs:
           page_headers="$(mktemp)"
           page_html="$(mktemp)"
           image_file="$(mktemp)"
+          image_headers="$(mktemp)"
           image_result="$(mktemp)"
 
           curl --fail --silent --show-error --dump-header "$api_headers" --output "$recipe_json" \
@@ -165,7 +168,7 @@ jobs:
           import html, json, re, sys
           page = open(sys.argv[1], encoding="utf-8").read()
           recipe = json.load(open(sys.argv[2], encoding="utf-8"))
-          match = re.search(r'<img\\b[^>]*\\bsrc="([^"]+)"', page, re.I)
+          match = re.search(r'<img\b[^>]*\bsrc="([^"]+)"', page, re.I)
           assert match, "HTML não contém a imagem da receita"
           src = html.unescape(match.group(1))
           assert src.startswith("https://"), f"HTML serviu src não absoluto: {src}"
