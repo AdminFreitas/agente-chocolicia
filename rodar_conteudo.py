@@ -59,8 +59,8 @@ def run(args: argparse.Namespace) -> dict:
         modelo = f"{resposta.get('provedor', '')}:{resposta.get('modelo', '')}"[:120]
 
         # Buscar uma imagem real licenciada automaticamente nos provedores configurados.
-        # Não exige CHOCOLICIA_COVER_JSON nem grava arquivos locais: apenas envia a URL
-        # HTTPS e os metadados de proveniência para a API do site.
+        # Não exige CHOCOLICIA_COVER_JSON: seleciona uma imagem licenciada e
+        # prepara o arquivo para armazenamento persistente no site.
         cover_raw = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
         cover = json.loads(cover_raw) if cover_raw else None
         if cover is None:
@@ -98,7 +98,11 @@ def run(args: argparse.Namespace) -> dict:
                     qualidade_webp=quality,
                 )
                 candidate_bytes = Path(candidate["stored_path"]).read_bytes()
-                if len(candidate_bytes) <= 2_700_000:
+                if (
+                    len(candidate_bytes) <= 2_700_000
+                    and int(candidate.get("width", 0)) >= 1280
+                    and int(candidate.get("width", 0)) >= int(candidate.get("height", 0))
+                ):
                     download_info = candidate
                     break
             if not download_info:
