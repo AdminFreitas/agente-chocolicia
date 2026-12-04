@@ -1,0 +1,62 @@
+name: Migrar capas históricas para o Blob (Production)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - agente_receitas/scripts/reparar_capas.py
+      - agente_receitas/services/image_providers/storage.py
+      - .github/workflows/migrar-capas-historicas.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chocolicia-migrar-capas-production
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.repository == 'AdminFreitas/agente-chocolicia' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TARGET: producao
+      SITE_BASE_URL: https://www.chocolicia.site
+      RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Confirmar destino e credenciais
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          url = urlparse(os.environ["SITE_BASE_URL"])
+          assert os.environ["TARGET"] == "producao"
+          assert url.scheme == "https" and url.netloc == "www.chocolicia.site"
+          assert os.environ.get("RECIPES_AGENT_TOKEN"), "RECIPES_AGENT_TOKEN ausente"
+          assert any(os.environ.get(k) for k in ("PIXABAY_API_KEY", "PEXELS_API_KEY")), "Nenhum provedor de imagens configurado"
+          print("Destino fixo confirmado: Chocolícia Production. A migração usa exclusivamente a API autenticada do site.")
+          PY
+
+      - name: Migrar capas publicadas para Vercel Blob
+        run: python -m agente_receitas.scripts.reparar_capas
