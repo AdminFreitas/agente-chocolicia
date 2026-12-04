@@ -164,13 +164,21 @@ def _repair_one(
         if not media_id:
             return "pixabay_source_page_invalid"
         allowed_hosts = ("pixabay.com", "cdn.pixabay.com")
-        refresh_url = _pixabay_image(client, media_id, pixabay_key) if pixabay_key else None
+        try:
+            refresh_url = _pixabay_image(client, media_id, pixabay_key) if pixabay_key else None
+        except Exception as exc:
+            log.warning("Não foi possível renovar URL Pixabay de %s (%s)", slug, type(exc).__name__)
+            refresh_url = None
     elif provider == "pexels":
         media_id = _id_pexels(source_page)
         if not media_id:
             return "pexels_source_page_invalid"
         allowed_hosts = ("images.pexels.com",)
-        refresh_url = _pexels_image(client, media_id, pexels_key) if pexels_key else None
+        try:
+            refresh_url = _pexels_image(client, media_id, pexels_key) if pexels_key else None
+        except Exception as exc:
+            log.warning("Não foi possível renovar URL Pexels de %s (%s)", slug, type(exc).__name__)
+            refresh_url = None
     else:
         return "provider_not_supported"
 
@@ -180,7 +188,7 @@ def _repair_one(
     candidates: list[str] = []
     if isinstance(stored_source, str):
         parsed_source = urlparse(stored_source)
-        if parsed_source.scheme == "https" and parsed_source.hostname in allowed_hosts:
+        if parsed_source.scheme == "https" and (parsed_source.hostname or "").lower() in allowed_hosts:
             candidates.append(stored_source)
     if refresh_url and refresh_url not in candidates:
         candidates.append(refresh_url)
