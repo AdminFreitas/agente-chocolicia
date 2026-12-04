@@ -89,12 +89,27 @@ def run(args: argparse.Namespace) -> dict:
         # Baixa apenas do host autorizado pelo provedor selecionado, valida o arquivo
         # e gera WebP/base64 dentro do limite do contrato compartilhado.
         provider_name = str(cover.get("provider", "")).strip().lower()
-        provider = next((item for item in selector.providers if item.name == provider_name), None)
-        if provider is None:
-            raise RuntimeError("O provedor da capa não está habilitado no seletor.")
+        # A interface ImageProvider atual não declara IMAGE_HOSTS. Use uma
+        # allowlist explícita por provedor, sem confiar em atributo inexistente.
+        hosts_por_provedor = {
+            "pixabay": ("pixabay.com", "cdn.pixabay.com"),
+            "pexels": ("images.pexels.com",),
+            "wikimedia": ("upload.wikimedia.org",),
+            # Openverse agrega hosts de terceiros; só aceitamos domínios conhecidos.
+            "openverse": (
+                "upload.wikimedia.org",
+                "images.unsplash.com",
+                "live.staticflickr.com",
+                "images.pexels.com",
+                "cdn.pixabay.com",
+            ),
+        }
+        allowed_hosts = hosts_por_provedor.get(provider_name)
+        if not allowed_hosts:
+            raise RuntimeError(f"Provedor de capa sem allowlist de download: {provider_name or 'vazio'}.")
         downloaded = baixar_imagem_em_memoria(
             str(cover["sourceImageUrl"]),
-            hosts_permitidos=tuple(provider.IMAGE_HOSTS),
+            hosts_permitidos=allowed_hosts,
         )
         cover_image_data_base64, verified_file = preparar_imagem_webp_base64(downloaded.conteudo)
         cover["verifiedFile"] = verified_file
