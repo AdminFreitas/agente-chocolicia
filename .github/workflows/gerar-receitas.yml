@@ -40,6 +40,7 @@ jobs:
       SITE_BASE_URL: https://www.chocolicia.site
       SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
       SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
+      RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
 
@@ -58,6 +59,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Restaurar capas históricas para o Blob da Chocolícia
+        continue-on-error: true
+        run: python -m agente_receitas.scripts.reparar_capas
 
       - name: Gerar e publicar receita em Production
         run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish

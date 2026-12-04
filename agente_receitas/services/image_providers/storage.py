@@ -14,6 +14,7 @@ DNS rebinding). Mitigação atual: só hosts da lista permitida. Fixar o IP na
 conexão exige mudança maior (ver "Lacunas").
 """
 
+import base64
 import hashlib
 import io
 import ipaddress
@@ -23,7 +24,7 @@ from typing import Optional, Sequence
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageOps
 
 from agente_receitas.services.busca_service import dominio_permitido
 from agente_receitas.services.image_providers.base import user_agent
@@ -155,3 +156,63 @@ def baixar_imagem_em_memoria(
         sha256=hashlib.sha256(dados).hexdigest(),
         url_final=atual,
     )
+
+
+MAX_AGENT_WEBP_BYTES = 1_800_000
+
+
+def preparar_imagem_webp_base64(
+    conteudo: bytes,
+    *,
+    max_bytes: int = MAX_AGENT_WEBP_BYTES,
+) -> tuple[str, dict]:
+    """
+    Normaliza a imagem já baixada/verificada para WebP e a codifica para o
+    contrato de upload do site. Não faz busca nem revisão adicional.
+    """
+    if not isinstance(conteudo, (bytes, bytearray)) or not conteudo:
+        raise DownloadRecusado("bytes da imagem ausentes")
+
+    try:
+        with Image.open(io.BytesIO(bytes(conteudo))) as origem:
+            if origem.format not in ALLOWED_FORMATS:
+                raise DownloadRecusado("formato da imagem não permitido")
+            imagem = ImageOps.exif_transpose(origem)
+            largura, altura = imagem.size
+            if largura < 1280 or altura < 1 or largura < altura:
+                raise DownloadRecusado("a capa precisa ser horizontal e ter pelo menos 1280 px")
+            imagem.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            if imagem.mode in ("RGBA", "LA") or "transparency" in imagem.info:
+                rgba = imagem.convert("RGBA")
+                fundo = Image.new("RGB", rgba.size, (255, 255, 255))
+                fundo.paste(rgba, mask=rgba.getchannel("A"))
+                imagem = fundo
+            else:
+                imagem = imagem.convert("RGB")
+            largura, altura = imagem.size
+            saida = io.BytesIO()
+            for qualidade in (84, 78, 72, 66, 60):
+                saida.seek(0)
+                saida.truncate(0)
+                imagem.save(saida, format="WEBP", quality=qualidade, method=6)
+                if saida.tell() <= max_bytes:
+                    break
+            dados = saida.getvalue()
+            if len(dados) > max_bytes:
+                raise DownloadRecusado("a capa excede o limite após compressão")
+            with Image.open(io.BytesIO(dados)) as verificada:
+                if verificada.format != "WEBP" or verificada.size != (largura, altura):
+                    raise DownloadRecusado("a capa WebP não passou na validação final")
+    except DownloadRecusado:
+        raise
+    except Exception as exc:
+        raise DownloadRecusado(f"não foi possível normalizar a capa ({type(exc).__name__})") from exc
+
+    digest = hashlib.sha256(dados).hexdigest()
+    return base64.b64encode(dados).decode("ascii"), {
+        "width": largura,
+        "height": altura,
+        "mime": "image/webp",
+        "sha256": digest,
+        "bytes": len(dados),
+    }

@@ -64,6 +64,7 @@ class ReceitaV1(_Estrito):
     subcategorySlug: Optional[str] = Field(default=None, min_length=1, max_length=120, pattern=SLUG_RE)
     tags: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default_factory=list, max_length=12)
     coverImageUrl: AnyHttpUrl
+    coverImageDataBase64: Optional[str] = Field(default=None, min_length=100, max_length=2_500_000)
     coverImageAlt: str = Field(min_length=8, max_length=240)
     ingredients: list[SecaoIngredientesV1] = Field(min_length=1, max_length=20)
     steps: list[PassoV1] = Field(min_length=2, max_length=30)
