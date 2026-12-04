@@ -1,9 +1,11 @@
 name: Gerar receita (Agente Chocolícia)
 
-# O agente gera, valida e publica receitas diretamente pela API do site Production.
+# Horário em Brasília, fora do início da hora para reduzir atraso/descarte pelo scheduler.
+# O timezone é explícito para não depender de conversão manual para UTC.
 on:
   schedule:
-    - cron: "0 11 * * *"
+    - cron: "17 8 * * *"
+      timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
       tema:
@@ -21,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agente-chocolicia-gerar
+  group: agente-chocolicia-receitas
   cancel-in-progress: false
 
 jobs:
@@ -49,6 +51,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Registrar contexto do agendamento
+        shell: bash
+        run: |
+          {
+            echo "## Geração automática de receita"
+            echo "- Evento: ${GITHUB_EVENT_NAME}"
+            echo "- Agendamento: 08:17 America/Sao_Paulo"
+            echo "- Run ID: ${GITHUB_RUN_ID}"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Início (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -62,3 +76,19 @@ jobs:
 
       - name: Gerar e publicar receita em Production
         run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish
+
+      - name: Registrar conclusão da execução
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Resultado da execução de receita"
+            echo "- Conclusão do job: ${{ job.status }}"
+            echo "- Run ID: ${GITHUB_RUN_ID}"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Finalizada (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -f "output/${GITHUB_RUN_ID}.json" ]; then
+            echo '### Resultado estruturado' | tee -a "$GITHUB_STEP_SUMMARY"
+            cat "output/${GITHUB_RUN_ID}.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
