@@ -86,6 +86,7 @@ def montar_payload_receita(
     colecoes: Sequence[str] = (),
     validators_version: str = "pendente",
     cover_image_url: Optional[str] = None,
+    cover_image_data_base64: Optional[str] = None,
 ) -> ReceitaV1:
     if cover is None:
         raise ContratoInvalido([{"campo": "cover", "detalhe": "sem capa (IMG-07: geração indisponível)"}])
@@ -150,6 +151,7 @@ def montar_payload_receita(
         "faq": [{"question": f["pergunta"], "answer": f["resposta"]} for f in conteudo.get("perguntas_frequentes", [])],
         "tags": tags[:12],
         "coverImageUrl": image_url,
+        "coverImageDataBase64": cover_image_data_base64,
         "coverImageAlt": conteudo["texto_alt_imagem"],
         "status": status,
         "aiModel": modelo_ia,
