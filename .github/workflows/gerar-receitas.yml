@@ -106,11 +106,11 @@ jobs:
                       print(f"{field}: {response[field]}")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           with summary.open("a", encoding="utf-8") as output:
-              output.write(f"- Tema escolhido: {result.get('topic', 'não informado')}\\n")
-              output.write(f"- Subcategoria: {result.get('subcategory', 'não informada')}\\n")
-              output.write(f"- Receita: {((result.get('payload') or {}).get('title') or 'não gerada')}\\n")
+              output.write(f"- Tema escolhido: {result.get('topic', 'não informado')}\n")
+              output.write(f"- Subcategoria: {result.get('subcategory', 'não informada')}\n")
+              output.write(f"- Receita: {((result.get('payload') or {}).get('title') or 'não gerada')}\n")
               if isinstance(response, dict):
-                  output.write(f"- API: HTTP {response.get('http_status', 'não informado')}\\n")
-                  output.write(f"- Situação: {response.get('situacao', 'não informada')}\\n")
+                  output.write(f"- API: HTTP {response.get('http_status', 'não informado')}\n")
+                  output.write(f"- Situação: {response.get('situacao', 'não informada')}\n")
           PY
           fi
