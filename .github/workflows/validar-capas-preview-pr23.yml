@@ -1,4 +1,4 @@
-name: Verificar todas as capas antigas em Production (somente leitura)
+name: Confirmar imagens restauradas em Production (somente leitura)
 
 on:
   push:
@@ -75,6 +75,7 @@ jobs:
               try:
                   parsed = urllib.parse.urlparse(cover_url)
                   assert parsed.scheme == "https" and parsed.netloc, "coverImageUrl não é HTTPS absoluto"
+                  assert (parsed.hostname or "").endswith(".public.blob.vercel-storage.com"), "Capa ainda não está persistida no Vercel Blob"
 
                   api_status, _, detail_body = get(base + "/api/recipes/" + urllib.parse.quote(slug, safe=""), "application/json")
                   assert api_status == 200, f"API detalhe HTTP {api_status}"
@@ -93,8 +94,9 @@ jobs:
                   image_status, image_headers, image_body = get(cover_url, "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
                   mime = image_headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
                   assert image_status == 200, f"Arquivo da imagem respondeu HTTP {image_status}"
-                  assert mime.startswith("image/"), f"MIME inválido: {mime or '(ausente)'}"
+                  assert mime == "image/webp", f"MIME esperado image/webp, recebido {mime or '(ausente)'}"
                   assert len(image_body) > 1000, f"Arquivo da imagem muito pequeno ({len(image_body)} bytes)"
+                  assert image_body[:4] == b"RIFF" and image_body[8:12] == b"WEBP", "Assinatura do arquivo não é WebP"
 
                   print(f"OK | {slug} | API 200 | página 200 | imagem 200 | {mime} | {len(image_body)} bytes")
               except Exception as exc:
@@ -106,5 +108,5 @@ jobs:
               for slug, reason in failures:
                   print(f"PRECISA CORRIGIR | {slug} | {reason}")
               sys.exit(1)
-          print("Todas as capas das receitas publicadas passaram. Nenhuma gravação ou alteração de dados foi executada.")
+          print("Todas as capas passaram: Blob, HTTP 200, image/webp e arquivo íntegro. Nenhuma gravação foi executada.")
           PY
