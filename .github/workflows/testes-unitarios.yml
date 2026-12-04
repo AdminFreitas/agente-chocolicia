@@ -43,4 +43,4 @@ jobs:
             tests/test_agente_receitas_llm_service.py \
             tests/test_pixabay_service.py \
             tests/test_hardening.py \
-            tests/test_provider_order.py
+            tests/test_provider_order.py \\\n            tests/test_recipe_blob_cover.py
