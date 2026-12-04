@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ from dotenv import load_dotenv
 
 from integration.content import build_payload, prompt_for, slugify
 from services.image_providers.selector import ImageSelector
+from services.image_providers.storage import baixar_e_processar_imagem
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.integration.contratos import ReceitaV1
 from services import llm_service
@@ -82,6 +84,31 @@ def run(args: argparse.Namespace) -> dict:
                     "Não foi encontrada uma capa stock licenciada. "
                     "Configure PIXABAY_API_KEY ou PEXELS_API_KEY no repositório do agente."
                 )
+
+        # O endpoint Production exige o arquivo, não apenas a URL externa.
+        # Baixa e otimiza a capa no agente e envia o binário em base64 para
+        # o site armazená-lo no Vercel Blob antes de publicar a receita.
+        if not cover.get("stored_path"):
+            download_info = None
+            for quality in (78, 72, 66):
+                candidate = baixar_e_processar_imagem(
+                    url=str(cover["sourceImageUrl"]),
+                    slug=slugify(str(generated.get("title", args.tema))),
+                    largura_maxima=1600,
+                    qualidade_webp=quality,
+                )
+                candidate_bytes = Path(candidate["stored_path"]).read_bytes()
+                if len(candidate_bytes) <= 2_700_000:
+                    download_info = candidate
+                    break
+            if not download_info:
+                raise RuntimeError("A capa otimizada excedeu o limite de envio do site.")
+            cover.update(download_info)
+
+        cover_path = Path(str(cover["stored_path"]))
+        cover_bytes = cover_path.read_bytes()
+        if not cover_bytes or len(cover_bytes) > 2_700_000:
+            raise RuntimeError("Arquivo de capa inválido ou acima do limite permitido para persistência.")
         provedor_atual = resposta.get("provedor")
         modelo_atual = resposta.get("modelo")
         payload = schema_org = slug = None
@@ -99,6 +126,7 @@ def run(args: argparse.Namespace) -> dict:
                     assunto=args.assunto,
                     run_id=run_id,
                 )
+                payload["coverImageDataBase64"] = base64.b64encode(cover_bytes).decode("ascii")
                 break
             except ValueError as validation_error:
                 if tentativa_validacao >= 2:
