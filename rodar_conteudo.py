@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 
 from integration.content import build_payload, prompt_for, slugify
 from services.image_providers.selector import ImageSelector
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria, preparar_imagem_webp_base64
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.integration.contratos import ReceitaV1
 from services import llm_service
@@ -61,6 +62,7 @@ def run(args: argparse.Namespace) -> dict:
         # HTTPS e os metadados de proveniência para a API do site.
         cover_raw = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
         cover = json.loads(cover_raw) if cover_raw else None
+        selector = ImageSelector()
         if cover is None:
             ingredients = [
                 str(item.get("name", "")).strip()
@@ -69,7 +71,7 @@ def run(args: argparse.Namespace) -> dict:
                 for item in section.get("items", [])
                 if isinstance(item, dict) and item.get("name")
             ]
-            cover = ImageSelector().buscar_e_armazenar_imagem(
+            cover = selector.buscar_e_armazenar_imagem(
                 titulo=str(generated.get("title", args.tema)),
                 categoria=args.subcategoria or "confeitaria",
                 subcategoria=args.subcategoria or "",
@@ -82,6 +84,20 @@ def run(args: argparse.Namespace) -> dict:
                     "Não foi encontrada uma capa stock licenciada. "
                     "Configure PIXABAY_API_KEY ou PEXELS_API_KEY no repositório do agente."
                 )
+
+        # O site Production exige o arquivo da capa para armazená-lo no Vercel Blob.
+        # Baixa apenas do host autorizado pelo provedor selecionado, valida o arquivo
+        # e gera WebP/base64 dentro do limite do contrato compartilhado.
+        provider_name = str(cover.get("provider", "")).strip().lower()
+        provider = next((item for item in selector.providers if item.name == provider_name), None)
+        if provider is None:
+            raise RuntimeError("O provedor da capa não está habilitado no seletor.")
+        downloaded = baixar_imagem_em_memoria(
+            str(cover["sourceImageUrl"]),
+            hosts_permitidos=tuple(provider.IMAGE_HOSTS),
+        )
+        cover_image_data_base64, verified_file = preparar_imagem_webp_base64(downloaded.conteudo)
+        cover["verifiedFile"] = verified_file
         provedor_atual = resposta.get("provedor")
         modelo_atual = resposta.get("modelo")
         payload = schema_org = slug = None
@@ -99,6 +115,7 @@ def run(args: argparse.Namespace) -> dict:
                     assunto=args.assunto,
                     run_id=run_id,
                 )
+                payload["coverImageDataBase64"] = cover_image_data_base64
                 break
             except ValueError as validation_error:
                 if tentativa_validacao >= 2:
