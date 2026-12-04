@@ -260,7 +260,14 @@ def run(args: argparse.Namespace) -> dict:
                 modelo = f"{provedor_atual or ''}:{modelo_atual or ''}"[:120]
         if payload is None or schema_org is None or slug is None:
             raise RuntimeError("Não foi possível validar a receita após as tentativas de correção.")
-        result = {"status": payload["status"], "payload": payload, "provider": provedor_atual, "model": modelo_atual}
+        result = {
+            "status": payload["status"],
+            "topic": args.tema,
+            "subcategory": args.subcategoria,
+            "payload": payload,
+            "provider": provedor_atual,
+            "model": modelo_atual,
+        }
         result["meta_description"] = payload["excerpt"]
         if schema_org:
             (output_dir / f"{slug}.schema.jsonld").write_text(
