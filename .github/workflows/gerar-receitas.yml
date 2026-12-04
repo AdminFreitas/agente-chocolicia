@@ -89,6 +89,20 @@ jobs:
             echo "- Finalizada (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -f "output/${GITHUB_RUN_ID}.json" ]; then
-            echo '### Resultado estruturado' | tee -a "$GITHUB_STEP_SUMMARY"
-            cat "output/${GITHUB_RUN_ID}.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          result_path = Path("output") / f"{os.environ['GITHUB_RUN_ID']}.json"
+          result = json.loads(result_path.read_text(encoding="utf-8"))
+          print(f"Resultado do agente: {result.get('status', 'desconhecido')}")
+          if result.get("error"):
+              print(f"Erro: {result['error']}")
+          response = result.get("site_response") or {}
+          if isinstance(response, dict):
+              for field in ("situacao", "http_status", "slug"):
+                  if response.get(field) is not None:
+                      print(f"{field}: {response[field]}")
+          PY
           fi
