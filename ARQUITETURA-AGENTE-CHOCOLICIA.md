@@ -2,49 +2,45 @@
 
 ## Objetivo
 
-O agente Python pesquisa, gera, valida e publica automaticamente receitas e dicas culinárias. O site Chocolícia recebe o conteúdo pela API, persiste os dados e apresenta as páginas ao público.
-
-As decisões editoriais e operacionais oficiais estão em [docs/DECISOES-CANONICAS-CHOCOLICIA.md](docs/DECISOES-CANONICAS-CHOCOLICIA.md).
+O agente Python pesquisa, escolhe pautas, gera, valida e publica automaticamente receitas e dicas culinárias. O site recebe o conteúdo pela API, persiste e apresenta as páginas ao público.
 
 ## Responsabilidades
 
 **Agente Python**
-- Pesquisa e seleção de referências culinárias.
-- Geração de receitas e dicas.
-- Validação de coerência culinária, estrutura, originalidade, SEO e contrato.
-- Publicação pela API do site.
+- Escolher automaticamente pautas de receitas e dicas.
+- Pesquisar e gerar conteúdo culinário.
+- Corrigir automaticamente erros recuperáveis.
+- Validar estrutura, coerência culinária, originalidade, SEO e contrato.
+- Publicar automaticamente pela API oficial.
+- Registrar resultados, retentar falhas transitórias e emitir alertas.
 
 **Site Chocolícia**
-- Autenticação das chamadas do agente.
-- Recepção e persistência do conteúdo.
-- Exibição pública e recursos editoriais do site.
+- Autenticar as chamadas do agente.
+- Validar o contrato da API e a idempotência.
+- Persistir e exibir o conteúdo publicado.
 
-O agente não acessa diretamente o banco Neon do site. O backend do site não gera conteúdo em paralelo.
+Não existe revisão humana ou autorização individual por publicação. O agente não acessa diretamente o Neon do site.
 
-## Fluxos presentes no repositório
+## Fluxos
 
 ### Receitas
 
-O ponto de entrada atual é `rodar_conteudo.py`. Ele utiliza `integration.content`, o serviço compartilhado `services.llm_service` e o cliente `integration.site_client`.
-
-A compatibilidade integral do payload e do endpoint de receitas com o site ainda precisa ser confirmada na validação autorizada. A presença do cliente no repositório não comprova que a publicação esteja operacional.
+Ponto de entrada: `rodar_conteudo.py`. O workflow agendado deve escolher tema e subcategoria automaticamente, gerar a receita e enviá-la à API de Production com publicação habilitada.
 
 ### Dicas
 
-O ponto de entrada é `python -m pipeline.gerar_dica`. O agente gera, valida e envia o payload do contrato físico de dicas para `POST /api/tips`. O endpoint exige `topicSlug` ativo e `agentIdempotencyKey`.
-
-## Provedores de IA
-
-O serviço compartilhado é `services/llm_service.py`. A ordem padrão de fallback é Gemini, Groq e OpenRouter, configurável por `FALLBACK_ORDER` (padrão definido em `config/settings.py`). A seleção respeita apenas provedores com adaptador, modelo aprovado para a tarefa e credencial disponível. As credenciais são fornecidas pelo ambiente e nunca devem ser registradas no Git.
-
-Ollama não faz parte do escopo operacional atual.
+Ponto de entrada: `python -m pipeline.gerar_dica`. O workflow agendado deve escolher o tópico automaticamente, gerar, validar e publicar em Production.
 
 ## Execução e ambientes
 
-Os workflows de receitas e dicas estão em `.github/workflows/` e utilizam runners hospedados Ubuntu. A configuração de Preview e produção é feita por variáveis e secrets do GitHub Actions.
+Os workflows de `.github/workflows/` devem operar em Production nos eventos `schedule`. `workflow_dispatch` é opcional e administrativo. Os agendamentos não podem depender de variáveis de ativação manual, aprovação, revisão ou autorização por conteúdo.
 
-Alterações de código devem permanecer na branch de trabalho até revisão. Testes, execução de workflows, geração/publicação real, migrações e deploy dependem de autorização explícita.
+A publicação automática deve usar o modo de publicação real. Dry-run e rascunho são recursos de desenvolvimento/teste, não o comportamento do cron de Production.
 
-## Limites editoriais
+## Ingredientes e alergias
 
-Ingredientes, quantidades e modo de preparo são apresentados normalmente. A validação é culinária e técnica; não há triagem clínica, detecção de alergias individuais, bloqueio de ingredientes ou avisos médicos genéricos. O leitor decide quais ingredientes utilizar e consumir.
+Não existe triagem de alergias individuais, catálogo de alérgenos, bloqueio por ingrediente, questionário de saúde ou aviso médico genérico. O agente lista os ingredientes da receita. A decisão de consumo cabe ao leitor.
+
+## Validações
+
+Manter somente validações técnicas e culinárias objetivas: contrato, campos, quantidades, coerência dos passos, originalidade, SEO, imagem e integridade da publicação. Nenhuma validação pode exigir intervenção humana por conteúdo.
