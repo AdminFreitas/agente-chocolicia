@@ -279,3 +279,11 @@ def test_cover_repair_falls_back_to_source_download_only_without_persisted_hash(
 
     assert calls == [source_url]
     assert used._hashes == {fallback_hash}
+
+
+def test_prompt_visual_allows_hands_when_they_demonstrate_equipment():
+    from services.image_providers.vision import _prompt_visual
+
+    prompt = _prompt_visual("termômetro culinário digital medindo chocolate derretido")
+    assert "Não reprove mãos ou braços parcialmente visíveis" in prompt
+    assert "não encobrirem o objeto principal" in prompt
