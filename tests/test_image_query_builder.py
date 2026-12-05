@@ -52,7 +52,7 @@ class ImageQueryBuilderTests(unittest.TestCase):
     def test_dicas_de_equipamentos_geram_consultas_do_acessorio_especifico(self):
         queries = build_tip_image_queries(
             "Quando usar batedor globo, pá ou gancho na batedeira",
-            "Compare os acessórios e a aplicação correta de cada um.",
+            "Compare o batedor raquete, o batedor gancho e a aplicação correta de cada um.",
         )
         self.assertIn("stand mixer wire whisk attachment baking equipment close up", queries)
         self.assertIn("stand mixer flat beater paddle attachment mixing bowl", queries)
