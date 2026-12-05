@@ -90,6 +90,12 @@ class ImageSelectorFallbackTests(unittest.TestCase):
             "services.image_providers.selector.baixar_imagem_em_memoria",
             return_value=baixada,
         ) as download, patch(
+            "services.image_providers.selector.preparar_imagem_webp_base64",
+            return_value=("a" * 128, {
+                "width": 1600, "height": 1000, "mime": "image/webp",
+                "sha256": "b" * 64, "bytes": 512,
+            }),
+        ), patch(
             "services.image_providers.selector.verificar_correspondencia_visual",
             return_value=(True, {"description": "capa correta"}),
         ):
