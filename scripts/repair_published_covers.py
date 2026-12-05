@@ -107,15 +107,16 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
                 cover = {}
             storage = cover.get("storage") if isinstance(cover.get("storage"), dict) else {}
             receipt = cover.get("verifiedFile") if isinstance(cover.get("verifiedFile"), dict) else {}
-            sha = str(receipt.get("sha256") or storage.get("sha256") or "")
             listed = next((item for item in items if isinstance(item, dict) and str(item.get("slug") or "") == slug), {})
             source_url = str(cover.get("sourceImageUrl") or listed.get("coverImageUrl") or listed.get("cover_image_url") or "")
             provider = str(cover.get("provider") or "")
             provider_id = str(cover.get("providerImageId") or "")
             if not source_url:
                 raise RuntimeError("url_de_origem_da_capa_ausente")
-            if not sha:
-                sha = _hash_existing_image(source_url)
+            # O site converte as capas de receitas para WebP antes de armazenar.
+            # Portanto, o SHA salvo no Blob não é comparável ao arquivo original;
+            # recalculamos o hash diretamente na URL de origem para deduplicar.
+            sha = _hash_existing_image(source_url)
             used.registrar(source_url, sha, provider or "unknown", provider_id)
         except Exception as exc:
             raise RuntimeError(
@@ -168,6 +169,9 @@ def _repair_recipe(
     ))
     before_recipe = before_detail.get("recipe") if isinstance(before_detail.get("recipe"), dict) else before_detail
     old_url = str(before_recipe.get("coverImageUrl") or before_recipe.get("cover_image_url") or "")
+    before_meta = before_recipe.get("generationMeta") or before_recipe.get("generation_meta") or {}
+    before_cover = before_meta.get("cover") if isinstance(before_meta, dict) else {}
+    old_source_url = str(before_cover.get("sourceImageUrl") or "") if isinstance(before_cover, dict) else ""
     payload = {
         "slug": slug,
         "sourceImageUrl": result.cover["sourceImageUrl"],
