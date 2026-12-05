@@ -16,6 +16,8 @@ from agente_receitas.services.image_providers import (
     GeminiVerificadorVisao,
     ImageSelector,
     ImagensUsadasMemoria,
+    PixabayProvider,
+    PexelsProvider,
 )
 from pipeline.gerar_dica import _cover_image_data
 
@@ -211,7 +213,7 @@ def main() -> int:
             raise RuntimeError(f"{key} ausente")
 
     used = ImagensUsadasMemoria()
-    selector = ImageSelector()
+    selector = ImageSelector(providers=[PixabayProvider(), PexelsProvider()])
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
         for slug, spec in RECIPES_TO_REPAIR.items():
