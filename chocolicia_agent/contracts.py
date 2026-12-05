@@ -122,11 +122,25 @@ def validate_tip(payload: dict[str, Any]) -> None:
     cover = meta.get("cover", {}) if isinstance(meta, dict) else {}
     visual = cover.get("visualValidation", {}) if isinstance(cover, dict) else {}
     verified = cover.get("verifiedFile", {}) if isinstance(cover, dict) else {}
-    for field in ("provider", "sourcePageUrl", "licenseUrl", "author", "license", "attributionText"):
+    for field in ("provider", "sourceImageUrl", "sourcePageUrl", "licenseUrl", "author", "license", "attributionText"):
         if not cover.get(field):
             raise ContractError(f"Metadado de imagem ausente: cover.{field}.")
+    provider = str(cover["provider"]).lower()
+    if provider not in {"pixabay", "pexels"} or cover["sourceImageUrl"] != payload["coverImageUrl"]:
+        raise ContractError("Origem da capa incompatível com o provedor ou com a URL enviada.")
     _https(cover.get("sourcePageUrl"), "cover.sourcePageUrl")
     _https(cover.get("licenseUrl"), "cover.licenseUrl")
+    _https(cover.get("sourceImageUrl"), "cover.sourceImageUrl")
+    page_host = urlparse(cover["sourcePageUrl"]).hostname or ""
+    image_host = urlparse(cover["sourceImageUrl"]).hostname or ""
+    if provider == "pexels" and not (page_host == "pexels.com" or page_host.endswith(".pexels.com") and image_host == "images.pexels.com"):
+        raise ContractError("Origem Pexels inválida.")
+    if provider == "pixabay" and not (page_host == "pixabay.com" or page_host.endswith(".pixabay.com")):
+        raise ContractError("Origem Pixabay inválida.")
+    if provider == "pixabay" and image_host not in {"pixabay.com", "cdn.pixabay.com"}:
+        raise ContractError("Arquivo Pixabay inválido.")
+    if provider == "pexels" and image_host != "images.pexels.com":
+        raise ContractError("Arquivo Pexels inválido.")
     if visual.get("match") is not True or float(visual.get("confidence", 0)) < 0.8:
         raise ContractError("Imagem sem confirmação visual suficiente.")
     if visual.get("composition_ok") is not True or visual.get("contains_people") is not False or visual.get("contains_text_or_logo") is not False:
