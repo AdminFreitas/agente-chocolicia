@@ -590,5 +590,16 @@ class DicaFlowTests(unittest.TestCase):
         cliente.assert_not_called()
 
 
+    def test_reparo_identifica_a_terceira_dica_de_termometro_na_temperagem(self):
+        from scripts import repair_published_covers as repair
+
+        self.assertTrue(repair._is_thermometer_temperagem_tip(
+            "Como usar o termômetro na temperagem do chocolate"
+        ))
+        self.assertFalse(repair._is_thermometer_temperagem_tip(
+            "Uso da derretedeira de chocolate para evitar desperdício"
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
