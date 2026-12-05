@@ -279,3 +279,42 @@ def test_cover_repair_falls_back_to_source_download_only_without_persisted_hash(
 
     assert calls == [source_url]
     assert used._hashes == {fallback_hash}
+
+
+def test_prompt_visual_allows_hands_when_they_demonstrate_equipment():
+    from services.image_providers.vision import _prompt_visual
+
+    prompt = _prompt_visual("termômetro culinário digital medindo chocolate derretido")
+    assert "Não reprove mãos ou braços parcialmente visíveis" in prompt
+    assert "não encobrirem o objeto principal" in prompt
+
+
+
+def test_recipe_cover_repair_accepts_persisted_webp_hash_not_source_jpeg_hash():
+    from scripts.repair_published_covers import _persisted_recipe_cover_matches
+
+    # O site converte o arquivo recebido para WebP antes de persistir.
+    # A validação correta compara verifiedFile com storage, não com o SHA
+    # do JPEG de origem recebido antes da conversão.
+    stored_webp_sha = "b" * 64
+    assert _persisted_recipe_cover_matches(
+        "https://abc.public.blob.vercel-storage.com/recipes/test/new.webp",
+        "https://abc.public.blob.vercel-storage.com/recipes/test/old.webp",
+        "https://images.pexels.com/photos/new-source.jpeg",
+        "https://images.pexels.com/photos/new-source.jpeg",
+        stored_webp_sha,
+        stored_webp_sha,
+    )
+
+
+def test_recipe_cover_repair_rejects_mismatched_persisted_hashes():
+    from scripts.repair_published_covers import _persisted_recipe_cover_matches
+
+    assert not _persisted_recipe_cover_matches(
+        "https://abc.public.blob.vercel-storage.com/recipes/test/new.webp",
+        "https://abc.public.blob.vercel-storage.com/recipes/test/old.webp",
+        "https://images.pexels.com/photos/new-source.jpeg",
+        "https://images.pexels.com/photos/new-source.jpeg",
+        "b" * 64,
+        "c" * 64,
+    )

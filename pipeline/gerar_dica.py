@@ -228,10 +228,15 @@ def _consultas_imagem_dica(titulo: str) -> list[str]:
         ("validade","food date labels ingredient storage kitchen"),("conservacao","bakery equipment care maintenance"),
         ("manutencao","bakery mixer appliance maintenance cleaning"),("limpeza","clean pastry kitchen equipment"),
         ("derretedeira","commercial chocolate melting machine chocolate melter"),
-        ("termometro","digital kitchen thermometer measuring chocolate"),
+        ("derretedeira","electric chocolate melter machine with stainless steel warming bowl"),
+        ("derretedeira","professional chocolate melting tank in a confectionery kitchen"),
+        ("derretedeira","countertop chocolate melting machine filled with melted chocolate"),
+        ("termometro","digital probe kitchen thermometer measuring melted chocolate in a bowl"),
+        ("termometro","close-up food thermometer probe inserted into melted chocolate"),
+        ("termometro","infrared thermometer measuring chocolate on a pastry workstation"),
     ]
     translated=[en for term,en in mapping if term in normalized]
-    if translated: queries.append(" ".join(translated))
+    if translated: queries.extend(translated)
     result=[]; seen=set()
     for query in queries:
         if query and query.casefold() not in seen:
@@ -345,7 +350,7 @@ def _cover_image_data(
                 falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
                 continue
             for candidata in candidatas:
-                if verificacoes_visuais >= 8:
+                if verificacoes_visuais >= 12:
                     break
                 if candidata.provider != provedor.name or candidata.original_image_url in imagens_recentes:
                     continue
