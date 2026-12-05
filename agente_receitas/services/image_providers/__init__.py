@@ -16,6 +16,7 @@ from agente_receitas.services.image_providers.selector import (
     ResultadoImagem,
     ResultadoVisao,
     SemVisao,
+    GeminiVerificadorVisao,
     VerificadorVisao,
     VisaoIndisponivel,
 )
@@ -26,7 +27,7 @@ __all__ = [
     "ImageProvider", "StandardImageResult", "user_agent",
     "Licenca", "classificar_licenca",
     "PixabayProvider", "PexelsProvider", "OpenverseProvider", "WikimediaProvider",
-    "ImageSelector", "ResultadoImagem", "ResultadoVisao", "VerificadorVisao", "SemVisao", "VisaoIndisponivel",
+    "ImageSelector", "ResultadoImagem", "ResultadoVisao", "VerificadorVisao", "SemVisao", "GeminiVerificadorVisao", "VisaoIndisponivel",
     "ImagensUsadas", "ImagensUsadasMemoria",
     "baixar_imagem_em_memoria", "ImagemBaixada", "DownloadRecusado",
 ]
