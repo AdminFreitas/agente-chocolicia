@@ -34,8 +34,8 @@ def _https(value: Any, field: str) -> None:
 
 def validate_recipe(payload: dict[str, Any]) -> None:
     required = ("title", "excerpt", "category", "coverImageUrl", "coverImageAlt",
-                "ingredients", "steps", "prepTimeMin", "servings", "difficulty",
-                "agentIdempotencyKey")
+                "coverImageDataBase64", "ingredients", "steps", "prepTimeMin", "servings",
+                "difficulty", "agentIdempotencyKey", "generationMeta")
     missing = [key for key in required if payload.get(key) in (None, "", [], {})]
     if missing:
         raise ContractError("Campos obrigatórios ausentes: " + ", ".join(missing))
@@ -57,6 +57,25 @@ def validate_recipe(payload: dict[str, Any]) -> None:
     _https(payload["coverImageUrl"], "coverImageUrl")
     if len(str(payload["coverImageAlt"]).strip()) < 8:
         raise ContractError("Texto alternativo da capa muito curto.")
+    meta = payload["generationMeta"]
+    cover = meta.get("cover", {}) if isinstance(meta, dict) else {}
+    for field in ("provider", "sourcePageUrl", "licenseUrl", "author", "license", "attributionText"):
+        if not cover.get(field):
+            raise ContractError(f"Metadado de imagem ausente: cover.{field}.")
+    _https(cover.get("sourcePageUrl"), "cover.sourcePageUrl")
+    _https(cover.get("licenseUrl"), "cover.licenseUrl")
+    verified = cover.get("verifiedFile", {})
+    visual = cover.get("visualValidation", {})
+    if verified.get("mime") != "image/webp" or int(verified.get("width", 0)) < 1280:
+        raise ContractError("Arquivo de capa precisa ser WebP horizontal com largura mínima de 1280px.")
+    if not re.fullmatch(r"[a-f0-9]{64}", str(verified.get("sha256", ""))):
+        raise ContractError("Hash SHA-256 da capa inválido.")
+    if visual.get("match") is not True or float(visual.get("confidence", 0)) < 0.8:
+        raise ContractError("Imagem sem confirmação visual suficiente.")
+    if visual.get("composition_ok") is not True or visual.get("contains_people") is not False or visual.get("contains_text_or_logo") is not False:
+        raise ContractError("Imagem reprovada pela validação visual.")
+    if len(str(payload["coverImageDataBase64"])) < 100:
+        raise ContractError("Bytes da imagem não foram enviados.")
 
 
 def validate_tip(payload: dict[str, Any]) -> None:
