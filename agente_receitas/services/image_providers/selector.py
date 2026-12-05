@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 MIN_WIDTH = 1280  # docs/08 IMG-02
 # Parâmetros de implementação (a doc não define): limitam custo e tráfego por execução.
 MAX_DOWNLOADS = 6
-MAX_VERIFICACOES_VISAO = 4
+MAX_VERIFICACOES_VISAO = 8
 CANDIDATAS_POR_BUSCA = 5
 _AUTOR_PLACEHOLDER = {
     "autor desconhecido", "autor wikimedia", "pixabay contributor", "pexels photographer", "unknown", "desconhecido",
@@ -303,7 +303,7 @@ class ImageSelector:
                         continue
                     res.verificacoes_visao += 1
                     if not v.aprovado:
-                        res.rejeitadas.append({**ident, "codigo": "IMG-04", "motivo": "reprovada: " + ", ".join(v.reprovados())})
+                        res.rejeitadas.append({**ident, "codigo": "IMG-04", "motivo": "reprovada: " + ", ".join(v.reprovados()), "observacao": v.observacao[:240]})
                         continue
 
                     res.status = "stock"
