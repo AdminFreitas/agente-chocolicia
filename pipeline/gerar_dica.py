@@ -138,21 +138,33 @@ TEMPO_LEITURA: X min
 ===CORPO===
 corpo em Markdown, com subtítulos e listas em linhas separadas."""
 
-def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
+def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = None) -> list[dict]:
     if not base_url:
         raise DicaInvalida("SITE_BASE_URL não configurada para consultar o histórico editorial.")
     try:
-        response=httpx.get(base_url.rstrip("/")+f"/api/tips?limit={limite}",
-                           headers={"Accept":"application/json"},timeout=15)
+        token = (token or "").strip()
+        # Com token, usa a rota privada que devolve metadados mínimos de deduplicação.
+        # Sem token, mantém compatibilidade com previews/fixtures que só oferecem a rota pública.
+        endpoint = "/api/tips/agent/history" if token else "/api/tips"
+        headers = {"Accept": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        response = httpx.get(
+            base_url.rstrip("/") + f"{endpoint}?limit={limite}",
+            headers=headers,
+            timeout=15,
+        )
         response.raise_for_status()
-        data=response.json()
-        items=data.get("items",[]) if isinstance(data,dict) else []
-        if not isinstance(items,list): raise ValueError("formato inesperado em /api/tips")
-        result=[]
+        data = response.json()
+        items = data.get("items", []) if isinstance(data, dict) else []
+        if not isinstance(items, list):
+            raise ValueError("formato inesperado no histórico de dicas")
+        result = []
         for row in items:
-            if not isinstance(row,dict): continue
-            item=row.get("tip") if isinstance(row.get("tip"),dict) else row
-            title=str(item.get("title") or "").strip()
+            if not isinstance(row, dict):
+                continue
+            item = row.get("tip") if isinstance(row.get("tip"), dict) else row
+            title = str(item.get("title") or "").strip()
             generation_meta = item.get("generationMeta") or item.get("generation_meta") or {}
             if not isinstance(generation_meta, dict):
                 generation_meta = {}
@@ -165,6 +177,9 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
             verified_file = cover_meta.get("verifiedFile") or {}
             if not isinstance(verified_file, dict):
                 verified_file = {}
+            storage = cover_meta.get("storage") or {}
+            if not isinstance(storage, dict):
+                storage = {}
             topic_slug = (
                 item.get("topicSlug") or item.get("topic_slug")
                 or item.get("agentTopicSlug") or item.get("agent_topic_slug")
@@ -176,14 +191,22 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
                 "slug": str(item.get("slug") or ""),
                 "topic_slug": str(topic_slug),
                 "image_url": str(item.get("coverImageUrl") or item.get("cover_image_url") or ""),
-                "image_sha256": str(verified_file.get("sha256") or ""),
+                "image_sha256": str(
+                    item.get("coverImageSha256")
+                    or verified_file.get("sha256")
+                    or storage.get("sha256")
+                    or ""
+                ),
                 "excerpt": str(item.get("excerpt") or item.get("summary") or ""),
                 "content": str(item.get("content") or item.get("body") or ""),
-                "angle": str(editorial_meta.get("angle") or ""),
+                "angle": str(item.get("editorialAngle") or editorial_meta.get("angle") or ""),
             })
         return result
     except Exception as exc:
-        raise DicaInvalida("Não foi possível ler o histórico de dicas; publicação interrompida para evitar repetição. "+type(exc).__name__) from exc
+        raise DicaInvalida(
+            "Não foi possível ler o histórico de dicas; publicação interrompida para evitar repetição. "
+            + type(exc).__name__
+        ) from exc
 
 
 def _consultas_imagem_dica(titulo: str) -> list[str]:
@@ -509,9 +532,19 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     base_url_historico=os.getenv("SITE_BASE_URL","").strip() or os.getenv(
         "SITE_BASE_URL_PROD" if target=="producao" else "SITE_BASE_URL_PREVIEW",""
     ).strip()
+    # Em Production, o histórico precisa vir da rota privada autenticada para
+    # recuperar tópico, ângulo e hashes das capas sem expor esses dados publicamente.
+    token_historico = (
+        os.getenv("SITE_TOKEN_DRAFT", "").strip()
+        or os.getenv("SITE_TOKEN_PUBLISH", "").strip()
+        or os.getenv("SITE_TOKEN_DRAFT_PROD" if target == "producao" else "SITE_TOKEN_DRAFT_PREVIEW", "").strip()
+        or os.getenv("SITE_TOKEN_PUBLISH_PROD" if target == "producao" else "SITE_TOKEN_PUBLISH_PREVIEW", "").strip()
+    )
+    if target == "producao" and not token_historico:
+        raise DicaInvalida("Token de integração ausente para consultar o histórico privado de Production.")
     # O histórico é obrigatório também em execuções manuais: escolher uma categoria
     # explicitamente não autoriza reciclar uma pauta já publicada.
-    recentes=_listar_dicas_recentes(base_url_historico, limite=30)
+    recentes = _listar_dicas_recentes(base_url_historico, limite=30, token=token_historico)
     recentes_com_titulo=[item for item in recentes if item.get("title")]
     titulos_recentes=[item["title"] for item in recentes_com_titulo]
     historico_textual=[
