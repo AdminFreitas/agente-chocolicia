@@ -58,6 +58,12 @@ class ImageSelectorFallbackTests(unittest.TestCase):
             "services.image_providers.selector.baixar_imagem_em_memoria",
             return_value=baixada,
         ), patch(
+            "services.image_providers.selector.preparar_imagem_webp_base64",
+            return_value=("a" * 128, {
+                "width": 1600, "height": 1000, "mime": "image/webp",
+                "sha256": "b" * 64, "bytes": 512,
+            }),
+        ), patch(
             "services.image_providers.selector.verificar_correspondencia_visual",
             side_effect=[
                 (False, {"reason": "imagem incompatível"})
@@ -74,6 +80,36 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         self.assertIsNotNone(resultado)
         self.assertEqual(resultado["provider"], "pexels")
 
+
+    def test_openverse_usa_host_dinamico_com_validacao_ssrf_ativa(self):
+        provedor = FakeProvider("openverse", [candidate("openverse", 99)])
+        seletor = ImageSelector()
+        seletor.providers = [provedor]
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        with patch(
+            "services.image_providers.selector.baixar_imagem_em_memoria",
+            return_value=baixada,
+        ) as download, patch(
+            "services.image_providers.selector.preparar_imagem_webp_base64",
+            return_value=("a" * 128, {
+                "width": 1600, "height": 1000, "mime": "image/webp",
+                "sha256": "b" * 64, "bytes": 512,
+            }),
+        ), patch(
+            "services.image_providers.selector.verificar_correspondencia_visual",
+            return_value=(True, {"description": "capa correta"}),
+        ):
+            resultado = seletor.buscar_e_armazenar_imagem(
+                titulo="Torta Holandesa",
+                categoria="Tortas",
+                baixar=False,
+            )
+        self.assertIsNotNone(resultado)
+        self.assertEqual(resultado["provider"], "openverse")
+        download.assert_called_once_with(
+            "https://images.unsplash.com/99.jpg",
+            hosts_permitidos=None,
+        )
 
     def test_tenta_os_quatro_provedores_antes_de_atingir_o_limite_global(self):
         nomes = ("pixabay", "pexels", "openverse", "wikimedia")

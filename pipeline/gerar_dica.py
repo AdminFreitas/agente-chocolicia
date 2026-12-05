@@ -21,10 +21,14 @@ from uuid import uuid4
 
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.services.image_providers.licencas import classificar_licenca
+from agente_receitas.services.image_providers.openverse import OpenverseProvider
 from agente_receitas.services.image_providers.pexels import PexelsProvider
 from agente_receitas.services.image_providers.pixabay import PixabayProvider
 from agente_receitas.services.image_providers.wikimedia import WikimediaProvider
-from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
+from agente_receitas.services.image_providers.storage import (
+    baixar_imagem_em_memoria,
+    preparar_imagem_webp_base64,
+)
 from services import llm_service
 from services.image_providers.query_builder import build_tip_image_queries
 from services.image_providers.vision import verificar_correspondencia_visual
@@ -38,16 +42,27 @@ TOPICOS: dict[str, tuple[str, tuple[str, ...]]] = {
         "mise en place para produzir mais rápido e com menos erros",
         "como armazenar ingredientes depois de abertos",
         "como organizar geladeira e freezer para doces",
-        "controle de validade e identificação de potes",
-        "como evitar desperdício durante a produção",
-        "como planejar a produção por etapas",
+        "como separar ingredientes por etapa usando mise en place",
+        "como higienizar bicos, mangas e sacos de confeitar entre preparos",
+        "como identificar potes com data de abertura e validade",
+        "como armazenar chocolate, cacau e recheios depois de abertos",
+        "como reduzir sobras pesando ingredientes antes da produção",
+        "como organizar formas e assadeiras por tamanho e uso",
+        "como planejar a produção por etapas sem cruzar tarefas",
+        "como montar uma lista de preparação para encomendas do dia",
+        "como separar utensílios limpos e usados durante a rotina",
+        "como evitar contaminação cruzada entre preparações na bancada",
     )),
     "montagem-e-apresentacao": ("Montagem, embalagem e apresentação", (
         "como escolher embalagem para transportar doces sem danificar",
         "como montar caixas presenteáveis para encomendas",
         "como fotografar doces usando luz natural",
-        "como padronizar tamanho e acabamento dos produtos",
+        "como padronizar tamanho, peso e acabamento dos produtos",
         "como transportar sobremesas com segurança",
+        "como proteger doces delicados durante o transporte",
+        "como escolher embalagem que evita umidade e amassados",
+        "como conferir quantidades e etiquetas antes de fechar encomendas",
+        "como organizar caixas e divisórias por tipo de doce",
     )),
     "ornamentacao": ("Decoração e acabamento", (
         "decoração simples com bicos de confeitar",
@@ -55,6 +70,11 @@ TOPICOS: dict[str, tuple[str, tuple[str, ...]]] = {
         "como fazer acabamento uniforme em bolos e tortas",
         "como escolher cores e elementos para uma vitrine",
         "técnicas de decoração que agilizam a produção",
+        "como preencher e fechar sacos de confeitar sem desperdício",
+        "como escolher bicos de confeitar para cada acabamento",
+        "como manter a mesma pressão para decorar peças padronizadas",
+        "como evitar bolhas e marcas ao alisar cobertura",
+        "como limpar e secar bicos de confeitar após o uso",
     )),
     "equipamentos-uso": ("Uso e conservação de equipamentos", (
         "como usar batedeira planetária sem sobrecarregar o motor",
@@ -63,7 +83,12 @@ TOPICOS: dict[str, tuple[str, tuple[str, ...]]] = {
         "como usar mixer de mão em cremes e ganaches",
         "cuidados para aumentar a vida útil de balanças e utensílios",
         "como identificar sinais de desgaste em equipamentos",
-        "como evitar superaquecimento durante o uso de equipamentos",
+        "como evitar sobrecarga da batedeira em massas pesadas",
+        "como limpar e secar formas e assadeiras sem danificar o revestimento",
+        "como guardar bicos e adaptadores para não perder peças",
+        "como organizar utensílios de uso diário ao alcance da bancada",
+        "como conservar espátulas, raspadores e fouets",
+        "como verificar o estado de cabos e acessórios antes de usar",
     )),
     "equipamentos-compra": ("Escolha de equipamentos e utensílios", (
         "como escolher uma batedeira para o volume de produção",
@@ -71,6 +96,10 @@ TOPICOS: dict[str, tuple[str, tuple[str, ...]]] = {
         "como comparar capacidade, potência e garantia de equipamentos",
         "como montar uma cozinha de confeitaria com orçamento limitado",
         "quando vale a pena investir em um equipamento profissional",
+        "como escolher formas pelo tamanho e volume de produção",
+        "quais balanças atendem melhor à rotina de confeitaria",
+        "como escolher recipientes adequados para armazenar recheios",
+        "como montar um conjunto básico de utensílios sem compras duplicadas",
     )),
     "negocios": ("Gestão, precificação e vendas de doces", (
         "como calcular o preço de venda incluindo ingredientes, embalagem e energia",
@@ -80,6 +109,13 @@ TOPICOS: dict[str, tuple[str, tuple[str, ...]]] = {
         "como planejar combos e caixas de presente para encomendas",
         "como calcular quantidade de produção com base nas encomendas",
         "como organizar fluxo de caixa e compras de ingredientes",
+        "como controlar estoque mínimo de chocolate, farinha e embalagens",
+        "como registrar perdas e sobras para reduzir desperdício",
+        "como planejar compras por validade e giro de ingredientes",
+        "como calcular rendimento real de recheios e coberturas",
+        "como organizar fichas técnicas para padronizar produção",
+        "como definir rotina de conferência de estoque",
+        "como planejar a produção para evitar sobras de recheios",
         "como divulgar produtos de fim de ano com antecedência",
     )),
 }
@@ -228,12 +264,12 @@ def _dominio_corresponde(hostname: str | None, dominios: tuple[str, ...]) -> boo
     return bool(host) and any(host == dominio or host.endswith("." + dominio) for dominio in dominios)
 
 
-def _validar_arquivo_capa(url: str, provedor) -> dict:
+def _validar_arquivo_capa(url: str, provedor) -> tuple[object, dict]:
     """Baixa e valida a imagem em memória antes de liberar a URL."""
     baixada = baixar_imagem_em_memoria(url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
     if baixada.largura < 1280 or baixada.altura <= 0 or baixada.largura < baixada.altura:
         raise DicaInvalida("Imagem inválida: exige orientação horizontal e largura mínima de 1280 px.")
-    return {
+    return baixada, {
         "width": baixada.largura,
         "height": baixada.altura,
         "mime": baixada.mime,
@@ -279,10 +315,9 @@ def _cover_image_data(
         licenca = classificar_licenca(provider_name, cover["license"], cover.get("licenseUrl"))
         if not licenca.aceita:
             raise DicaInvalida("Licença de capa recusada: " + licenca.motivo)
-        arquivo = _validar_arquivo_capa(image_url, provedor)
+        baixada, arquivo = _validar_arquivo_capa(image_url, provedor)
         if image_url in imagens_recentes or arquivo["sha256"] in hashes_recentes:
             raise DicaInvalida("A capa configurada já foi usada em publicação recente; selecione outra imagem.")
-        baixada = baixar_imagem_em_memoria(image_url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
         assunto_visual = contexto_visual or f"{titulo}. Categoria editorial: {TOPICOS.get(topico, (topico, ()))[0]}."
         aprovada, visao = verificar_correspondencia_visual(baixada.conteudo, baixada.mime, assunto_visual)
         if not aprovada:
@@ -290,9 +325,10 @@ def _cover_image_data(
                 "A capa configurada não passou pela verificação visual: "
                 + str(visao.get("description") or visao.get("reason") or "assunto não confirmado")
             )
-        arquivo["vision"] = visao
+        cover_base64, optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
         return {
             "url": image_url,
+            "image_data_base64": cover_base64,
             "alt": _recortar(str(cover.get("alt") or f"Imagem de apoio para a dica: {titulo}"), 240),
             "provenance": {
                 "provider": provider_name,
@@ -303,11 +339,13 @@ def _cover_image_data(
                 "license": cover["license"],
                 "licenseUrl": cover.get("licenseUrl", ""),
                 "attributionText": cover["attributionText"].strip(),
-                "verifiedFile": arquivo,
+                "sourceVerifiedFile": arquivo,
+                "verifiedFile": optimized_file,
+                "visualValidation": visao,
             },
         }
     queries = _consultas_imagem_dica(titulo, contexto_visual)
-    provedores = (PixabayProvider(), PexelsProvider(), WikimediaProvider())
+    provedores = (PixabayProvider(), PexelsProvider(), OpenverseProvider(), WikimediaProvider())
     falhas: list[str] = []
     verificacoes_visuais = 0
 
@@ -330,18 +368,30 @@ def _cover_image_data(
                 if not licenca.aceita: continue
                 imagem=urlparse(candidata.original_image_url or "")
                 origem=urlparse(candidata.original_page_url or "")
-                if imagem.scheme!="https" or not _dominio_corresponde(imagem.hostname,tuple(provedor.IMAGE_HOSTS)): continue
+                if imagem.scheme != "https" or not imagem.hostname or imagem.username or imagem.password:
+                    continue
+                if origem.scheme != "https" or not origem.hostname or origem.username or origem.password:
+                    continue
                 dominios_origem = {
                     "wikimedia": ("commons.wikimedia.org",),
                     "pexels": ("pexels.com",),
                     "pixabay": ("pixabay.com",),
                 }.get(provedor.name, ())
-                if not dominios_origem or origem.scheme != "https" or not _dominio_corresponde(origem.hostname, dominios_origem):
+                if provedor.name != "openverse":
+                    if not dominios_origem or not _dominio_corresponde(origem.hostname, dominios_origem):
+                        continue
+                elif origem.hostname.lower() in {"localhost", "127.0.0.1"}:
                     continue
                 if candidata.width<1280 or candidata.height<=0 or not candidata.is_horizontal: continue
                 if not candidata.photographer or not candidata.attribution_text: continue
                 try:
-                    baixada=baixar_imagem_em_memoria(candidata.original_image_url,hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
+                    # Openverse agrega URLs de vários sites; sem allowlist fixa,
+                    # mas com HTTPS, resolução DNS pública e validação dos redirecionamentos.
+                    hosts_permitidos = tuple(provedor.IMAGE_HOSTS) or None
+                    baixada=baixar_imagem_em_memoria(
+                        candidata.original_image_url,
+                        hosts_permitidos=hosts_permitidos,
+                    )
                     if baixada.largura<1280 or baixada.altura<=0 or baixada.largura<baixada.altura:
                         raise DicaInvalida("arquivo sem dimensão horizontal adequada")
                     if baixada.sha256 in hashes_recentes:
@@ -365,14 +415,18 @@ def _cover_image_data(
                 except Exception as exc:
                     falhas.append(f"{provedor.name}: arquivo/visão recusado ({type(exc).__name__})")
                     continue
-                arquivo={"width":baixada.largura,"height":baixada.altura,"mime":baixada.mime,"sha256":baixada.sha256}
+                source_file={"width":baixada.largura,"height":baixada.altura,"mime":baixada.mime,"sha256":baixada.sha256}
+                cover_base64, optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
                 alt=visao.get("description") or f"Imagem de {titulo}"
                 return {"url":candidata.original_image_url,"alt":_recortar(alt,240),
+                    "image_data_base64": cover_base64,
                     "provenance":{"provider":candidata.provider,"providerImageId":candidata.provider_image_id,
+                    "sourceImageUrl":candidata.original_image_url,
                     "sourcePageUrl":candidata.original_page_url,"author":candidata.photographer,
                     "authorUrl":candidata.photographer_url or "","license":candidata.license,
                     "licenseUrl":candidata.license_url or "","attributionText":candidata.attribution_text,
-                    "searchQuery":query,"verifiedFile":arquivo,"vision":visao}}
+                    "searchQuery":query,"sourceVerifiedFile":source_file,
+                    "verifiedFile":optimized_file,"visualValidation":visao}}
 
     detalhe = "; ".join(falhas) if falhas else "nenhuma candidata passou pelas validações"
     raise DicaInvalida(
@@ -409,6 +463,7 @@ def montar_payload(
         "content": corpo,
         "coverImageUrl": capa["url"],
         "coverImageAlt": capa["alt"],
+        "coverImageDataBase64": capa["image_data_base64"],
         "tipType": "dica",
         "topicSlug": topico,
         "agentTopicSlug": topico,
@@ -465,6 +520,8 @@ def validar_payload(payload: dict) -> None:
         raise DicaInvalida("Não use tabelas Markdown nas dicas; prefira listas adequadas para celular.")
     if "coverImageUrl" not in payload or not str(payload["coverImageUrl"]).startswith("https://"):
         raise DicaInvalida("Toda dica publicada precisa de uma imagem de capa HTTPS.")
+    if not isinstance(payload.get("coverImageDataBase64"), str) or len(payload["coverImageDataBase64"]) < 100:
+        raise DicaInvalida("Toda dica publicada precisa enviar a imagem para armazenamento permanente.")
     if len(str(payload.get("coverImageAlt", "")).strip()) < 8:
         raise DicaInvalida("A imagem de capa precisa de texto alternativo descritivo.")
     if payload["topicSlug"] not in TOPICOS:
@@ -499,7 +556,18 @@ def _validar_novidade_editorial(
 
     tokens_novo = _tokens_editoriais(f"{titulo} {corpo[:1800]}")
     historico_completo = (conteudos_recentes or [])[:30]
+    tokens_titulo_novo = _tokens_editoriais(titulo)
     for indice, anterior in enumerate(titulos_recentes[:30]):
+        tokens_titulo_antigo = _tokens_editoriais(anterior)
+        if len(tokens_titulo_novo) >= 3 and len(tokens_titulo_antigo) >= 3:
+            similaridade_titulo = len(tokens_titulo_novo & tokens_titulo_antigo) / max(
+                1, len(tokens_titulo_novo | tokens_titulo_antigo)
+            )
+            cobertura_titulo = len(tokens_titulo_novo & tokens_titulo_antigo) / max(
+                1, min(len(tokens_titulo_novo), len(tokens_titulo_antigo))
+            )
+            if similaridade_titulo >= 0.55 or cobertura_titulo >= 0.8:
+                raise DicaInvalida(f"Título repetido ou muito semelhante a uma dica publicada: {anterior}")
         tokens_antigo = _tokens_editoriais(
             historico_completo[indice] if indice < len(historico_completo) else anterior
         )

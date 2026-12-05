@@ -88,7 +88,13 @@ class DicaFlowTests(unittest.TestCase):
         self.cover_validation = patch.object(
             gerar_dica,
             "_validar_arquivo_capa",
-            return_value={"width": 1600, "height": 1200, "mime": "image/jpeg", "sha256": "a" * 64},
+            return_value=(
+                SimpleNamespace(
+                    largura=1600, altura=1200, mime="image/jpeg",
+                    sha256="a" * 64, conteudo=b"imagem-de-teste",
+                ),
+                {"width": 1600, "height": 1200, "mime": "image/jpeg", "sha256": "a" * 64},
+            ),
         )
         self.cover_validation.start()
         self.addCleanup(self.cover_validation.stop)
@@ -102,6 +108,16 @@ class DicaFlowTests(unittest.TestCase):
         )
         self.cover_download.start()
         self.addCleanup(self.cover_download.stop)
+        self.webp = patch.object(
+            gerar_dica,
+            "preparar_imagem_webp_base64",
+            return_value=(
+                "a" * 128,
+                {"width": 1600, "height": 1200, "mime": "image/webp", "sha256": "b" * 64, "bytes": 512},
+            ),
+        )
+        self.webp.start()
+        self.addCleanup(self.webp.stop)
         self.cover_vision = patch.object(
             gerar_dica,
             "verificar_correspondencia_visual",
@@ -126,6 +142,7 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(self.llm_mock.call_count, 1)
         self.assertEqual(self.llm_mock.call_args.args[0], "criacao")
         self.assertEqual(payload["coverImageUrl"], COVER["sourceImageUrl"])
+        self.assertGreaterEqual(len(payload["coverImageDataBase64"]), 100)
         self.assertGreaterEqual(len(payload["content"]), 600)
         self.assertEqual(len(payload["agentIdempotencyKey"]), 64)
         self.assertNotIn("bodyMd", payload)
@@ -146,6 +163,20 @@ class DicaFlowTests(unittest.TestCase):
         sent = cliente.criar_dica.call_args.args[0]
         self.assertEqual(sent["topicSlug"], "preparo")
         self.assertEqual(result["site"]["id"], "tip-1")
+
+    def test_api_de_dicas_precisa_confirmar_http_201_na_criacao(self):
+        with patch.dict(os.environ, {
+            "SITE_BASE_URL": "https://preview.example.com",
+            "SITE_TOKEN_DRAFT": "integration-token",
+            "AGENT_PHASE": "1",
+        }, clear=False):
+            with patch.object(gerar_dica, "ClienteSite") as cliente_cls:
+                cliente_cls.return_value.criar_dica.return_value = SimpleNamespace(
+                    situacao="criado", http_status=200, id="tip-replayed",
+                    slug="dica-repetida", status="published",
+                )
+                result = gerar_dica.gerar_dica("preparo", target="preview", publish=True)
+        self.assertEqual(result["site"]["http_status"], 200)
 
     def test_publicacao_automatica_sem_revisor_ou_segunda_chamada(self):
         with patch.object(gerar_dica, "ClienteSite") as cliente_cls:
@@ -239,6 +270,47 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(capa["provenance"]["provider"], "pexels")
         self.assertEqual(capa["provenance"]["author"], "Autora Pexels")
 
+    def test_fallback_usa_openverse_apos_pixabay_e_pexels_sem_candidatas(self):
+        candidata = StandardImageResult(
+            provider="openverse",
+            provider_image_id="openverse-123",
+            title="Bancada de confeitaria organizada",
+            original_image_url="https://cdn.example.org/pastry-workbench.webp",
+            original_page_url="https://example.org/photos/pastry-workbench",
+            photographer="Autora Exemplo",
+            photographer_url="https://example.org/authors/autora",
+            license="CC BY 4.0",
+            license_url="https://creativecommons.org/licenses/by/4.0/",
+            attribution_text="Foto de Autora Exemplo sob CC BY 4.0",
+            width=1920,
+            height=1280,
+        )
+        with patch.dict(os.environ, {"CHOCOLICIA_COVER_JSON": ""}, clear=False):
+            with patch.object(gerar_dica.PixabayProvider, "is_available", return_value=False):
+                with patch.object(gerar_dica.PexelsProvider, "is_available", return_value=False):
+                    with patch.object(gerar_dica.OpenverseProvider, "is_available", return_value=True):
+                        with patch.object(gerar_dica.OpenverseProvider, "search", return_value=[candidata]):
+                            with patch.object(gerar_dica.WikimediaProvider, "is_available", return_value=False):
+                                with patch.object(
+                                    gerar_dica, "baixar_imagem_em_memoria",
+                                    return_value=SimpleNamespace(
+                                        largura=1920, altura=1280, mime="image/jpeg",
+                                        sha256="c" * 64, conteudo=b"imagem-openverse",
+                                    ),
+                                ) as baixar:
+                                    with patch.object(
+                                        gerar_dica, "verificar_correspondencia_visual",
+                                        return_value=(True, {"match": True, "confidence": 0.96, "description": "Bancada organizada"}),
+                                    ):
+                                        capa = gerar_dica._cover_image_data(
+                                            "Como organizar a bancada", "preparo",
+                                            contexto_visual="Organização de bancada de confeitaria e utensílios.",
+                                        )
+        self.assertEqual(capa["provenance"]["provider"], "openverse")
+        self.assertEqual(capa["provenance"]["license"], "CC BY 4.0")
+        self.assertTrue(capa["image_data_base64"])
+        self.assertIsNone(baixar.call_args.kwargs["hosts_permitidos"])
+
     def test_rotacao_automatica_evitaria_categoria_publicada_nas_tres_ultimas(self):
         rng = SimpleNamespace(choice=lambda opcoes: opcoes[0])
         topico = gerar_dica.escolher_topico(
@@ -246,6 +318,18 @@ class DicaFlowTests(unittest.TestCase):
             topicos_recentes=["equipamentos-uso", "equipamentos-uso", "equipamentos-uso"],
         )
         self.assertNotEqual(topico, "equipamentos-uso")
+
+    def test_titulo_igual_ao_historico_recente_e_bloqueado(self):
+        dados = {
+            "titulo": "Como organizar a bancada de confeitaria",
+            "corpo": "Conteúdo técnico e prático sobre organização da bancada. " * 20,
+        }
+        with self.assertRaises(gerar_dica.DicaInvalida):
+            gerar_dica._validar_novidade_editorial(
+                dados, "preparo", "como organizar a bancada",
+                ["Como organizar a bancada de confeitaria"],
+                ["Conteúdo anterior sobre utensílios e ingredientes."],
+            )
 
     def test_busca_de_imagem_usa_o_assunto_real_e_nao_categoria_generica(self):
         consultas = gerar_dica._consultas_imagem_dica("Mousse de maracujá aerada")

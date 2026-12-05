@@ -41,18 +41,26 @@ def main() -> int:
     tipo = sys.argv[1]
     base = (os.getenv("SITE_BASE_URL") or "https://www.chocolicia.site").rstrip("/")
     pular = False
+    verificado = False
+    ultimo_erro = "falha desconhecida"
     for tentativa in range(3):
         try:
             pular = publicado_hoje(consultar(base + ROTAS[tipo]), datetime.now(FUSO))
+            verificado = True
             break
-        except Exception as exc:  # na dúvida, publica: o problema a evitar é ficar sem conteúdo
-            print(f"::warning::Não foi possível verificar publicações de hoje ({type(exc).__name__}).")
+        except Exception as exc:
+            ultimo_erro = type(exc).__name__
+            print(f"::warning::Consulta do histórico falhou ({ultimo_erro}); tentativa {tentativa + 1}/3.")
             if tentativa < 2:
                 time.sleep(10)
-    print(f"{tipo}: " + ("já publicada hoje; execução será ignorada." if pular else "nada publicado hoje; prosseguindo."))
     if os.getenv("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as saida:
-            saida.write(f"pular={'true' if pular else 'false'}\n")
+            saida.write(f"pular={'true' if pular or not verificado else 'false'}\n")
+            saida.write(f"verificacao={'ok' if verificado else 'erro'}\n")
+    if not verificado:
+        print(f"::error::Não foi possível confirmar o histórico de Production ({ultimo_erro}); publicação bloqueada.")
+        return 1
+    print(f"{tipo}: " + ("já publicada hoje; execução será ignorada." if pular else "histórico confirmado; nenhuma publicação hoje."))
     return 0
 
 
