@@ -22,16 +22,17 @@ A reconstrução está isolada em `rebuild/clean-agent-core` e no PR #41. A `mai
 
 ## Testes
 
-Última execução offline no GitHub Actions: **17 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads, detecção específica de temas sensíveis e respostas HTTP 201/200 idempotente. Esses testes não acessaram o site Production nem o Neon. Depois deles, foi iniciada uma integração controlada para as duas publicações previamente autorizadas. Uma etapa de receita já terminou com sucesso em um dos runs; a dica e um segundo run ainda estão em andamento, portanto a integração completa ainda não está validada.
+Última execução offline no GitHub Actions: **17 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads, detecção específica de temas sensíveis e respostas HTTP 201/200 idempotente. Esses testes não acessaram o site Production nem o Neon. Depois deles, foi iniciada uma integração controlada para as duas publicações previamente autorizadas. O primeiro run falhou sem publicar: a receita foi bloqueada porque o modelo não citou a fonte técnica exigida nas orientações sensíveis; a dica foi bloqueada porque nenhuma das imagens encontradas passou na validação. Um segundo run duplicado ainda está em andamento. As causas estão sendo corrigidas e nenhuma publicação foi confirmada.
 
 O workflow de teste foi temporário e removido após a execução. A branch mantém exatamente os dois workflows de produção.
 
 ## Pendências antes de substituir o agente
 
-1. Concluir a integração controlada já iniciada e confirmar o resultado final das duas publicações autorizadas.
-2. Confirmar que as capas reais passaram pela visão e foram armazenadas pelo backend no Blob.
-3. Confirmar que os conteúdos publicados aparecem em `/receitas` e `/dicas`.
-4. Só então integrar o PR #41 na `main` e observar a primeira execução agendada. A publicação automática não é considerada comprovada antes disso.
+1. Aguardar o encerramento do segundo run da integração anterior.
+2. Repetir a integração controlada após as correções de citação técnica e diagnóstico/seleção de imagens.
+3. Confirmar que as capas reais passaram pela visão e foram armazenadas pelo backend no Blob.
+4. Confirmar que os conteúdos publicados aparecem em `/receitas` e `/dicas`.
+5. Só então integrar o PR #41 na `main` e observar a primeira execução agendada. A publicação automática não é considerada comprovada antes disso.
 
 ## Regras de segurança
 
