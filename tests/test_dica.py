@@ -70,6 +70,18 @@ class DicaFlowTests(unittest.TestCase):
         self.history = patch.object(gerar_dica, "_listar_dicas_recentes", return_value=[])
         self.history.start()
         self.addCleanup(self.history.stop)
+        self.research = patch.object(
+            gerar_dica,
+            "pesquisar_pauta",
+            return_value={
+                "status": "aprovada",
+                "sources": [{"title": "Fonte de teste", "url": "https://example.org/fonte", "domain": "example.org"}],
+                "consulted_at": "2026-12-05T00:00:00+00:00",
+                "context": "Fatos editoriais de teste, sem alegações técnicas.",
+            },
+        )
+        self.research.start()
+        self.addCleanup(self.research.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.output = patch.object(gerar_dica, "OUTPUT_DIR", Path(self.tmp.name))
