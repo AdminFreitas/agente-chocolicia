@@ -30,6 +30,49 @@ def test_gemini_vision_retries_transient_provider_errors_only():
     assert not _erro_transitorio(RuntimeError("invalid API key"))
 
 
+def test_groq_vision_sends_inline_base64_and_parses_strict_json(monkeypatch):
+    import json
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [{
+                    "message": {
+                        "content": json.dumps({
+                            "match": True,
+                            "confidence": 0.93,
+                            "description": "Mousse de maracujá em uma taça",
+                            "contains_people": False,
+                            "contains_text_or_logo": False,
+                            "composition_ok": True,
+                        })
+                    }
+                }]
+            }
+
+    def fake_post(url, headers, json, timeout):
+        captured.update({"url": url, "headers": headers, "payload": json, "timeout": timeout})
+        return FakeResponse()
+
+    monkeypatch.setattr(vision.httpx, "post", fake_post)
+    approved, details = vision._verificar_groq(b"imagem", "image/jpeg", "mousse de maracujá em taça")
+
+    content = captured["payload"]["messages"][0]["content"]
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["payload"]["model"] == "qwen/qwen3.8-27b"
+    assert content[1]["image_url"]["url"] == "data:image/jpeg;base64,aW1hZ2Vt"
+    assert captured["payload"]["response_format"] == {"type": "json_object"}
+    assert approved is True
+    assert details["provider"] == "groq"
+
+
 def test_gemini_vision_falls_back_to_groq_only_when_gemini_unavailable(monkeypatch):
     from services.image_providers import vision
 
