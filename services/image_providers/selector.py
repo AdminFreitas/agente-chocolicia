@@ -143,20 +143,19 @@ class ImageSelector:
                         "pixabay": ("pixabay.com", "cdn.pixabay.com"),
                         "pexels": ("images.pexels.com",),
                         "wikimedia": ("upload.wikimedia.org",),
-                        "openverse": (
-                            "upload.wikimedia.org", "images.unsplash.com",
-                            "live.staticflickr.com", "images.pexels.com", "cdn.pixabay.com",
-                        ),
                     }
                     for candidata in validos[:8]:
                         if verificacoes_visuais >= MAX_VISUAL_CHECKS:
                             break
-                        hosts = hosts_por_provedor.get(candidata.provider, ())
-                        if not hosts:
+                        hosts = hosts_por_provedor.get(candidata.provider)
+                        if candidata.provider != "openverse" and not hosts:
                             continue
                         try:
+                            # Openverse agrega fontes externas; o downloader continua
+                            # validando HTTPS, DNS público, redirecionamentos, MIME e tamanho.
                             baixada = baixar_imagem_em_memoria(
-                                candidata.original_image_url, hosts_permitidos=hosts
+                                candidata.original_image_url,
+                                hosts_permitidos=hosts,
                             )
                             verificacoes_visuais += 1
                             correta, visao = verificar_correspondencia_visual(
