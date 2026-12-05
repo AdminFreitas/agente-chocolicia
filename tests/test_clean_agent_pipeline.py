@@ -5,7 +5,7 @@ import hashlib
 import unittest
 from unittest.mock import patch
 
-from chocolicia_agent.pipeline import _build_payload
+from chocolicia_agent.pipeline import _build_payload, _is_sensitive, TIP_TOPIC_POOL
 
 
 class CleanPipelinePayloadTests(unittest.TestCase):
@@ -43,10 +43,16 @@ class CleanPipelinePayloadTests(unittest.TestCase):
           "excerpt":"Organize os produtos e proteja os doces na embalagem.",
           "content":"Escolha uma caixa firme, organize os doces e confira o fechamento antes da entrega.",
           "topicSlug":"preparo","coverImageAlt":"Caixa presenteável com doces de confeitaria"}
-        payload=_build_payload("dica","negocios","",content,{"provider":"gemini","model":"test-model"})
+        payload=_build_payload("dica","negocios","",content,{"provider":"gemini","model":"test-model"},"produtos de confeitaria para vender no Natal")
         self.assertEqual(payload["status"],"published")
         self.assertEqual(payload["topicSlug"],"negocios")
         self.assertEqual(payload["generationMeta"]["editorial"]["automated_validation"],"passed")
+        self.assertEqual(payload["generationMeta"]["editorial"]["topic"],"produtos de confeitaria para vender no Natal")
+
+    def test_sensitive_topic_detection_is_specific(self):
+        self.assertFalse(_is_sensitive("como conservar espátulas de confeitaria"))
+        self.assertTrue(_is_sensitive("como armazenar recheios com segurança"))
+        self.assertIn("produtos de confeitaria para vender no Natal",TIP_TOPIC_POOL["negocios"])
 
 
 if __name__=="__main__":
