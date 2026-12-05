@@ -21,7 +21,8 @@ A validação automática permanece limitada à integridade técnica, coerência
 
 - Receitas: workflow `.github/workflows/gerar-receitas.yml`.
 - Dicas: workflow `.github/workflows/gerar-dicas.yml`.
-- Os eventos `schedule` executam diretamente o agente e publicam em Production.
+- Os eventos `schedule` do GitHub Actions executam diretamente o agente e publicam em Production, sem depender do Vercel Cron.
+- Receitas: diariamente às 08h05 (`America/Sao_Paulo`). Dicas: diariamente às 09h05 (`America/Sao_Paulo`).
 - `workflow_dispatch` é ferramenta administrativa opcional, nunca requisito para o funcionamento diário.
 - O modo padrão dos workflows agendados é publicação real, não dry-run nem rascunho.
 - Falhas transitórias devem ter retentativas automáticas e gerar alerta operacional; não devem exigir que o usuário repita o disparo.
