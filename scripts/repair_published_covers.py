@@ -34,12 +34,12 @@ log = logging.getLogger("chocolicia.repair_covers")
 BASE_URL = "https://www.chocolicia.site"
 RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
-        "expected": "mousse cremosa e aerada de maracujá, em taça ou recipiente, com aparência de sobremesa de maracujá; não bolo, torta ou sobremesa de chocolate",
+        "expected": "mousse de maracujá servida em taça, com polpa amarelo-alaranjada e sementes escuras de maracujá claramente visíveis na cobertura ou ao lado; uma mousse branca genérica, frutas vermelhas, morango, framboesa, hortelã ou sobremesa de chocolate NÃO correspondem",
         "terms": [
-            "mousse de maracujá",
-            "mousse de maracuja Brazilian passion fruit dessert",
-            "Brazilian passion fruit mousse in glass bowl with seeds",
-            "mousse de maracuja sobremesa cremosa em taca",
+            "Brazilian passion fruit mousse yellow pulp black seeds in glass cup",
+            "mousse de maracuja com polpa amarela e sementes pretas",
+            "passion fruit mousse topped with fresh passion fruit pulp and seeds",
+            "Brazilian mousse de maracuja dessert passionfruit topping glass"
         ],
     },
     "bolo-de-chocolate-classico": {
@@ -75,10 +75,13 @@ TIPS_TO_REPAIR = {
 # Hashes dos arquivos problemáticos antes do lote atual. Permitem que o reparo
 # seja retomado sem substituir novamente capas que já foram persistidas.
 KNOWN_BAD_RECIPE_HASHES = {
-    "mousse-de-maracuja-com-textura-aerada": {"d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19"},
+    "mousse-de-maracuja-com-textura-aerada": {
+        "d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19",
+        "06935b7234407b064a8bca75b5defe52a08ce28331d24bd157e5693ae61be6c0",
+    },
     "bolo-de-chocolate-fofinho-com-calda-cremosa": {"d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19"},
-    "bolo-de-chocolate-classico": {"8a52aa0000000000000000000000000000000000000000000000000000000000"},
-    "torta-de-limao-com-base-crocante-e-creme-suave": {"3c93600000000000000000000000000000000000000000000000000000000000"},
+    "bolo-de-chocolate-classico": {"8a52aa19e81a096d5181702b646e4e314a4b0c2eb1abc1a8a3e59141c88126c0"},
+    "torta-de-limao-com-base-crocante-e-creme-suave": {"3c9366645542d3bb7e0cbb0464d01b4ca129b5dbb2d346e2a263d41e1381e90f"},
 }
 KNOWN_BAD_TIP_HASHES = {
     "termometro-culinario-no-chocolate-uso-correto-e-leitura-precisa": "c113ee523b0767c13a5ec6c2252742eca85d02bd11cfb7046ca7e97a8d7c4f21",
@@ -177,6 +180,29 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
     return [str(row.get("coverImageUrl") or "") for row in items if isinstance(row, dict) and row.get("coverImageUrl")]
 
 
+
+
+def _mousse_description_is_specific(description: str) -> bool:
+    text = (description or "").casefold()
+    return any(term in text for term in ("maracuj", "passion fruit", "passionfruit"))
+
+
+class _StrictRecipeVision(GeminiVerificadorVisao):
+    """Não aceita mousse genérica como comprovação de mousse de maracujá."""
+
+    def __init__(self, slug: str):
+        self.slug = slug
+
+    def verificar(self, image: bytes, mime: str, expected: str):
+        result = super().verificar(image, mime, expected)
+        if self.slug == "mousse-de-maracuja-com-textura-aerada" and not _mousse_description_is_specific(result.observacao):
+            result.prato_correto = False
+            result.observacao = (
+                result.observacao + " | Reprovada: a descrição visual não confirma maracujá."
+            )[:240]
+        return result
+
+
 def _blob_url(value: str) -> bool:
     parsed = urlparse(value or "")
     host = (parsed.hostname or "").lower()
@@ -258,7 +284,7 @@ def _repair_recipe(
         esperado=spec["expected"],
         prompt_imagem=spec["expected"],
         usadas=used,
-        visao=GeminiVerificadorVisao(),
+        visao=_StrictRecipeVision(slug),
         geracao_permitida=False,
     )
     if result.status != "stock" or not result.cover or not result.conteudo:
