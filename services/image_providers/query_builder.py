@@ -60,6 +60,7 @@ TIP_QUERIES = (
     ("confeitos", "cake decorating applying sprinkles close up pastry"),
     ("fotografar doces", "confectionery dessert photography natural window light setup"),
     ("vitrine", "bakery pastry display case cakes desserts presentation"),
+    ("transportar", "dessert delivery transport cake box secure packaging"),
     ("transporte", "dessert delivery transport cake box secure packaging"),
     ("caixa presenteavel", "handmade confectionery sweets gift box packaging"),
     ("mao de obra", "bakery labor cost calculation production planning notebook"),
@@ -99,7 +100,15 @@ RECIPE_QUERIES = (
 
 def build_tip_image_queries(title: str, context: str = "") -> list[str]:
     texto = _normalizar(f"{title} {context[:2500]}")
-    specific = [query for phrase, query in TIP_QUERIES if _normalizar(phrase) in texto]
+    # Expressões mais específicas (ex.: "derretedeira") precedem termos amplos
+    # do contexto (ex.: "desperdício"), evitando que a consulta perca o objeto-alvo.
+    correspondencias = [
+        (len(_normalizar(phrase)), ordem, query)
+        for ordem, (phrase, query) in enumerate(TIP_QUERIES)
+        if _normalizar(phrase) in texto
+    ]
+    correspondencias.sort(key=lambda item: (-item[0], item[1]))
+    specific = [query for _, _, query in correspondencias]
     # Título exato é fallback secundário; a consulta semântica vem primeiro.
     return _deduplicar(specific + [title])
 
