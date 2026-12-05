@@ -253,6 +253,19 @@ class DicaFlowTests(unittest.TestCase):
         self.assertTrue(any("passion fruit" in consulta for consulta in consultas))
         self.assertFalse(any("thermometer" in consulta for consulta in consultas))
 
+
+    def test_busca_de_imagem_para_termometro_e_derretedeira_e_especifica(self):
+        termometro = gerar_dica._consultas_imagem_dica(
+            "Termômetro culinário no chocolate: uso correto e leitura precisa"
+        )
+        derretedeira = gerar_dica._consultas_imagem_dica(
+            "Uso da derretedeira de chocolate para evitar desperdício"
+        )
+        self.assertTrue(any("digital probe kitchen thermometer" in query for query in termometro))
+        self.assertTrue(any("thermometer probe inserted into melted chocolate" in query for query in termometro))
+        self.assertTrue(any("electric chocolate melter machine" in query for query in derretedeira))
+        self.assertTrue(any("professional chocolate melting tank" in query for query in derretedeira))
+
     def test_historico_privado_recupera_topico_hash_e_angulo_editorial(self):
         self.history.stop()
         resposta = SimpleNamespace(
