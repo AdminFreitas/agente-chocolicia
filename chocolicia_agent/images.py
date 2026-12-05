@@ -41,6 +41,7 @@ TIP_IMAGE_TERMS = (
     ("vitrine", "bakery pastry display case cakes desserts"),
     ("batedeira", "stand mixer pastry baking equipment"),
     ("embalagem", "confectionery sweets gift packaging boxes"),
+    ("natal", "Christmas confectionery gift boxes handmade sweets display"),
     ("higienizacao", "clean pastry utensils kitchen workbench"),
     ("higienização", "clean pastry utensils kitchen workbench"),
     ("mise en place", "pastry chef organized ingredients mise en place"),
