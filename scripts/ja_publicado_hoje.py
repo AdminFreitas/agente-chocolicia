@@ -55,8 +55,8 @@ def main() -> int:
                 time.sleep(10)
     if os.getenv("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as saida:
-            saida.write(f"pular={'true' if pular or not verificado else 'false'}\\n")
-            saida.write(f"verificacao={'ok' if verificado else 'erro'}\\n")
+            saida.write(f"pular={'true' if pular or not verificado else 'false'}\n")
+            saida.write(f"verificacao={'ok' if verificado else 'erro'}\n")
     if not verificado:
         print(f"::error::Não foi possível confirmar o histórico de Production ({ultimo_erro}); publicação bloqueada.")
         return 1
