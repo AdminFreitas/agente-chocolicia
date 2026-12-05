@@ -385,7 +385,10 @@ def montar_payload(
     if len(resumo) < 120:
         raise DicaInvalida("O resumo para SEO precisa ter entre 120 e 160 caracteres.")
 
-    contexto_visual = " ".join((titulo, resumo, corpo[:1800], f"Categoria: {TOPICOS[topico][0]}"))
+    contexto_visual = (
+        f"Título: {titulo}. Resumo: {resumo}. Categoria: {TOPICOS[topico][0]}. "
+        f"Conteúdo de apoio para identificar o assunto central: {corpo[:1800]}"
+    )
     capa = _cover_image_data(titulo, topico, imagens_recentes, hashes_recentes, contexto_visual)
     palavra_chave = " ".join(titulo.split()[:5]).strip(".,:;!?").lower()
     payload = {
