@@ -264,7 +264,7 @@ def _dominio_corresponde(hostname: str | None, dominios: tuple[str, ...]) -> boo
     return bool(host) and any(host == dominio or host.endswith("." + dominio) for dominio in dominios)
 
 
-def _validar_arquivo_capa(url: str, provedor) -> dict:
+def _validar_arquivo_capa(url: str, provedor) -> tuple[object, dict]:
     """Baixa e valida a imagem em memória antes de liberar a URL."""
     baixada = baixar_imagem_em_memoria(url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
     if baixada.largura < 1280 or baixada.altura <= 0 or baixada.largura < baixada.altura:
