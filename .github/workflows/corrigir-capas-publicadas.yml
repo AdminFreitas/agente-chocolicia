@@ -25,6 +25,7 @@ jobs:
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      CHOCOLICIA_ALLOW_CC_BY_SA: "true"
     steps:
       - uses: actions/checkout@v4
         with:
