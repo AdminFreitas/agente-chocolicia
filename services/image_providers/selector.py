@@ -169,10 +169,17 @@ class ImageSelector:
                                     candidata.provider, candidata.provider_image_id,
                                 )
                                 break
-                            logger.info(
-                                "Capa recusada por divergência visual: %s",
-                                visao.get("description") or visao.get("reason") or "sem confirmação",
-                            )
+                            if visao.get("unavailable"):
+                                logger.warning(
+                                    "Validação visual indisponível para candidata de %s; "
+                                    "capa não aprovada e busca continuará",
+                                    candidata.provider,
+                                )
+                            else:
+                                logger.info(
+                                    "Capa recusada por divergência visual: %s",
+                                    visao.get("description") or visao.get("reason") or "sem confirmação",
+                                )
                         except Exception as exc:
                             logger.warning("Candidata de capa recusada (%s)", type(exc).__name__)
                     if escolhido is None:
