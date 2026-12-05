@@ -331,6 +331,13 @@ class DicaFlowTests(unittest.TestCase):
                 ["Conteúdo anterior sobre utensílios e ingredientes."],
             )
 
+    def test_chave_idempotente_da_dica_depende_apenas_do_run_id(self):
+        chave = gerar_dica.chave_idempotencia_dica("github-run-123")
+        self.assertEqual(chave, gerar_dica.chave_idempotencia_dica(" github-run-123 "))
+        self.assertEqual(len(chave), 64)
+        with self.assertRaises(ValueError):
+            gerar_dica.chave_idempotencia_dica("")
+
     def test_busca_de_imagem_usa_o_assunto_real_e_nao_categoria_generica(self):
         consultas = gerar_dica._consultas_imagem_dica("Mousse de maracujá aerada")
         self.assertIn("Mousse de maracujá aerada", consultas)
