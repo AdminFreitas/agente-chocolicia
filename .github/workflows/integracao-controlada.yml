@@ -1,4 +1,5 @@
 name: Integração controlada do novo agente (Production)
+# Execução isolada autorizada; limitada à branch de reconstrução.
 
 on:
   push:
