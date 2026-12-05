@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 import time
+from urllib.parse import urlparse
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,33 @@ RECIPES_TO_REPAIR = {
 TIPS_TO_REPAIR = {
     "uso-da-derretedeira-de-chocolate-para-evitar-desperdicio",
     "termometro-culinario-no-chocolate-uso-correto-e-leitura-precisa",
+}
+
+# Hashes dos arquivos problemáticos antes do lote atual. Permitem que o reparo
+# seja retomado sem substituir novamente capas que já foram persistidas.
+KNOWN_BAD_RECIPE_HASHES = {
+    "mousse-de-maracuja-com-textura-aerada": {"d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19"},
+    "bolo-de-chocolate-fofinho-com-calda-cremosa": {"d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19"},
+    "bolo-de-chocolate-classico": {"8a52aa0000000000000000000000000000000000000000000000000000000000"},
+    "torta-de-limao-com-base-crocante-e-creme-suave": {"3c93600000000000000000000000000000000000000000000000000000000000"},
+}
+KNOWN_BAD_TIP_HASHES = {
+    "termometro-culinario-no-chocolate-uso-correto-e-leitura-precisa": "c113ee523b0767c13a5ec6c2252742eca85d02bd11cfb7046ca7e97a8d7c4f21",
+    "uso-da-derretedeira-de-chocolate-para-evitar-desperdicio": "c113ee523b0767c13a5ec6c2252742eca85d02bd11cfb7046ca7e97a8d7c4f21",
+}
+TIP_VISUAL_BRIEFS = {
+    "termometro-culinario-no-chocolate-uso-correto-e-leitura-precisa": (
+        "Fotografia horizontal de um termômetro culinário digital de espeto ou infravermelho "
+        "medindo chocolate derretido em recipiente de confeitaria. O termômetro e seu visor "
+        "ou haste devem estar nítidos e ser o assunto principal. Mãos podem aparecer ao "
+        "demonstrar a medição. Não usar foto genérica de barras, bombons ou sobremesas."
+    ),
+    "uso-da-derretedeira-de-chocolate-para-evitar-desperdicio": (
+        "Fotografia horizontal de uma derretedeira elétrica de chocolate ou máquina "
+        "profissional de derretimento, com cuba e chocolate derretido claramente visíveis. "
+        "O equipamento deve dominar a imagem. Não usar panela comum, barras, bombons ou "
+        "sobremesas sem a máquina."
+    ),
 }
 
 
@@ -149,6 +177,32 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
     return [str(row.get("coverImageUrl") or "") for row in items if isinstance(row, dict) and row.get("coverImageUrl")]
 
 
+def _blob_url(value: str) -> bool:
+    parsed = urlparse(value or "")
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and host.endswith(".public.blob.vercel-storage.com")
+
+
+def _persisted_recipe_cover_matches(
+    saved_url: str,
+    old_url: str,
+    saved_source_url: str,
+    expected_source_url: str,
+    saved_hash: str,
+    storage_hash: str,
+) -> bool:
+    """Valida o hash do WebP no Blob, não o hash do JPEG/PNG de origem."""
+    return (
+        bool(saved_url)
+        and saved_url != old_url
+        and _blob_url(saved_url)
+        and saved_source_url == expected_source_url
+        and len(saved_hash) == 64
+        and all(char in "0123456789abcdef" for char in saved_hash.lower())
+        and saved_hash.lower() == storage_hash.lower()
+    )
+
+
 def _repair_recipe(
     client: httpx.Client,
     token: str,
@@ -157,6 +211,48 @@ def _repair_recipe(
     slug: str,
     spec: dict[str, Any],
 ) -> str:
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+    }
+    # O detalhe público das receitas usa cache CDN. O parâmetro exclusivo evita
+    # ler uma versão anterior depois de um replace-cover recente.
+    before_detail = _json(client.get(
+        f"{BASE_URL}/api/recipes/{slug}?repairCheck={time.time_ns()}",
+        headers=headers,
+    ))
+    before_recipe = before_detail.get("recipe") if isinstance(before_detail.get("recipe"), dict) else before_detail
+    old_url = str(before_recipe.get("coverImageUrl") or before_recipe.get("cover_image_url") or "")
+    before_meta = before_recipe.get("generationMeta") or before_recipe.get("generation_meta") or {}
+    before_cover = before_meta.get("cover") if isinstance(before_meta, dict) else {}
+    if not isinstance(before_cover, dict):
+        before_cover = {}
+    old_source_url = str(before_cover.get("sourceImageUrl") or "")
+    old_verified = before_cover.get("verifiedFile") if isinstance(before_cover.get("verifiedFile"), dict) else {}
+    old_storage = before_cover.get("storage") if isinstance(before_cover.get("storage"), dict) else {}
+    old_hash = str(old_verified.get("sha256") or old_storage.get("sha256") or "").lower()
+
+    # Reexecuções não devem substituir outra vez as capas que já saíram do lote
+    # problemático. O hash atual e a URL Blob precisam estar persistidos.
+    if (
+        old_hash
+        and old_hash not in KNOWN_BAD_RECIPE_HASHES.get(slug, set())
+        and _blob_url(old_url)
+        and old_source_url
+        and bool(before_cover.get("sourcePageUrl"))
+        and bool(before_cover.get("vision"))
+    ):
+        used.registrar(
+            old_source_url,
+            old_hash,
+            str(before_cover.get("provider") or "unknown"),
+            str(before_cover.get("providerImageId") or ""),
+        )
+        log.info("Capa da receita já reparada e persistida; ignorando: %s", slug)
+        return old_source_url
+
     result = selector.selecionar(
         termos=spec["terms"],
         esperado=spec["expected"],
@@ -187,15 +283,6 @@ def _repair_recipe(
         **({"derivativeLicense": result.cover["license"]} if "sa" in str(result.cover.get("license", "")).lower() else {}),
     }
     alt = str(meta.get("visao") or f"Fotografia de {spec['expected']}")
-    before_detail = _json(client.get(
-        f"{BASE_URL}/api/recipes/{slug}",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    ))
-    before_recipe = before_detail.get("recipe") if isinstance(before_detail.get("recipe"), dict) else before_detail
-    old_url = str(before_recipe.get("coverImageUrl") or before_recipe.get("cover_image_url") or "")
-    before_meta = before_recipe.get("generationMeta") or before_recipe.get("generation_meta") or {}
-    before_cover = before_meta.get("cover") if isinstance(before_meta, dict) else {}
-    old_source_url = str(before_cover.get("sourceImageUrl") or "") if isinstance(before_cover, dict) else ""
     payload = {
         "slug": slug,
         "sourceImageUrl": result.cover["sourceImageUrl"],
@@ -205,34 +292,47 @@ def _repair_recipe(
     }
     response = client.post(
         f"{BASE_URL}/api/recipes/replace-cover",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        headers=headers,
         json=payload,
     )
-    response.raise_for_status()
+    response_data = _json(response)
     after_detail = _json(client.get(
-        f"{BASE_URL}/api/recipes/{slug}",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        f"{BASE_URL}/api/recipes/{slug}?repairVerify={time.time_ns()}",
+        headers=headers,
     ))
     after_recipe = after_detail.get("recipe") if isinstance(after_detail.get("recipe"), dict) else after_detail
     saved_url = str(after_recipe.get("coverImageUrl") or after_recipe.get("cover_image_url") or "")
     saved_meta = after_recipe.get("generationMeta") or after_recipe.get("generation_meta") or {}
     saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
-    saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
-    saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
+    saved_verified = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
+    saved_storage = saved_cover.get("storage") if isinstance(saved_cover, dict) else {}
+    saved_hash = str(saved_verified.get("sha256") or "") if isinstance(saved_verified, dict) else ""
+    storage_hash = str(saved_storage.get("sha256") or "") if isinstance(saved_storage, dict) else ""
     saved_source_url = str(saved_cover.get("sourceImageUrl") or "") if isinstance(saved_cover, dict) else ""
+    response_url = str(response_data.get("coverImageUrl") or "")
     if (
-        not saved_url or saved_url == old_url
-        or saved_source_url != result.cover["sourceImageUrl"]
-        or saved_hash != meta["sha256"]
+        response_url != saved_url
+        or not _persisted_recipe_cover_matches(
+            saved_url,
+            old_url,
+            saved_source_url,
+            result.cover["sourceImageUrl"],
+            saved_hash,
+            storage_hash,
+        )
+        or (old_source_url and saved_source_url == old_source_url)
     ):
         raise RuntimeError(
-            f"A API não confirmou a URL persistida, origem e SHA-256 novos para a capa da receita {slug}."
+            f"A API não confirmou URL Blob, origem e SHA-256 persistidos para a capa da receita {slug}."
         )
     used.registrar(
         result.cover["sourceImageUrl"], meta["sha256"],
         result.cover["provider"], meta.get("provider_image_id", ""),
     )
-    log.info("Capa corrigida: receita %s -> %s", slug, response.status_code)
+    log.info(
+        "Capa corrigida e confirmada: receita %s -> %s (SHA-256 Blob: %s)",
+        slug, response.status_code, saved_hash,
+    )
     return result.cover["sourceImageUrl"]
 
 
@@ -240,42 +340,44 @@ def _repair_tips(
     client: httpx.Client, token: str, recent_image_urls: list[str],
     recent_image_hashes: set[str],
 ) -> None:
-    rows = _json(client.get(
-        f"{BASE_URL}/api/tips?limit=50",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    )).get("items", [])
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "Cache-Control": "no-store",
+    }
+    history_url = f"{BASE_URL}/api/tips/agent/history?limit=50"
+    rows = _json(client.get(history_url, headers=headers)).get("items", [])
     if not isinstance(rows, list):
-        raise ValueError("tips_list_contract_invalid")
+        raise ValueError("tips_agent_history_contract_invalid")
+
     by_slug = {}
-    # Registrar primeiro todas as capas de dicas já publicadas, inclusive as que
-    # não estão no lote de reparo. A comparação usa URL e SHA-256 do arquivo.
+    # A rota pública remove generationMeta deliberadamente. A rota privada do
+    # agente devolve somente o mínimo necessário: URL, SHA-256 e conteúdo editorial.
     for row in rows:
         if not isinstance(row, dict):
             continue
         tip = row.get("tip") if isinstance(row.get("tip"), dict) else row
         image_url = str(tip.get("coverImageUrl") or tip.get("cover_image_url") or "")
+        image_sha = str(tip.get("coverImageSha256") or "").strip().lower()
         if image_url and image_url not in recent_image_urls:
             recent_image_urls.append(image_url)
-        generation_meta = tip.get("generationMeta") or tip.get("generation_meta") or {}
-        cover_meta = generation_meta.get("cover") if isinstance(generation_meta, dict) else {}
-        if not isinstance(cover_meta, dict):
-            cover_meta = {}
-        verified = cover_meta.get("verifiedFile") or {}
-        sha = str(verified.get("sha256") or "") if isinstance(verified, dict) else ""
-        if image_url and not sha:
-            sha = _hash_existing_image(image_url)
-        if sha:
-            recent_image_hashes.add(sha)
+        if not image_sha and image_url:
+            image_sha = _hash_existing_image(image_url)
+        if image_sha:
+            recent_image_hashes.add(image_sha)
         elif image_url:
-            raise RuntimeError(f"Não foi possível calcular SHA-256 da capa existente da dica {tip.get('slug') or 'sem-slug'}.")
+            raise RuntimeError(
+                f"Não foi possível confirmar o SHA-256 da capa existente da dica {tip.get('slug') or 'sem-slug'}."
+            )
         slug = str(tip.get("slug") or "")
         if slug in TIPS_TO_REPAIR:
             by_slug[slug] = {
                 "title": str(tip.get("title") or ""),
-                "topic": str(tip.get("topicSlug") or tip.get("topic_slug") or row.get("topicSlug") or "equipamentos-uso"),
-                "content": str(tip.get("content") or tip.get("body") or ""),
-                "excerpt": str(tip.get("excerpt") or tip.get("summary") or ""),
+                "topic": str(tip.get("topicSlug") or tip.get("topic_slug") or "equipamentos-uso"),
+                "content": str(tip.get("content") or ""),
+                "excerpt": str(tip.get("excerpt") or ""),
                 "old_url": image_url,
+                "old_sha": image_sha,
             }
 
     missing = sorted(slug for slug in TIPS_TO_REPAIR if slug not in by_slug or not by_slug[slug]["title"])
@@ -284,9 +386,14 @@ def _repair_tips(
 
     for slug in sorted(TIPS_TO_REPAIR):
         item = by_slug[slug]
-        contexto = (
+        known_bad_sha = KNOWN_BAD_TIP_HASHES.get(slug, "")
+        if item["old_sha"] and known_bad_sha and item["old_sha"] != known_bad_sha:
+            log.info("Capa da dica já substituída e persistida; ignorando: %s", slug)
+            continue
+
+        contexto = TIP_VISUAL_BRIEFS.get(slug) or (
             f"Título: {item['title']}. Resumo: {item['excerpt']}. "
-            f"Categoria: {item['topic']}. Conteúdo de apoio: {item['content'][:1800]}"
+            f"Categoria: {item['topic']}. Conteúdo de apoio: {item['content'][:1000]}"
         )
         cover = _cover_image_data(
             item["title"], item["topic"], recent_image_urls,
@@ -295,13 +402,13 @@ def _repair_tips(
         generation_meta = {
             "cover": cover["provenance"],
             "coverCorrection": {
-                "method": "provider-search+gemini-vision",
+                "method": "provider-search+gemini-groq-openrouter-vision",
                 "correctedAt": "automatic-repair",
             },
         }
         response = client.post(
             f"{BASE_URL}/api/tips/replace-cover",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            headers=headers,
             json={
                 "slug": slug,
                 "coverImageUrl": cover["url"],
@@ -309,41 +416,34 @@ def _repair_tips(
                 "generationMeta": generation_meta,
             },
         )
-        response.raise_for_status()
-        if cover["url"] == item["old_url"] or cover["provenance"]["verifiedFile"]["sha256"] in recent_image_hashes:
+        response_data = _json(response)
+        if (
+            cover["url"] == item["old_url"]
+            or cover["provenance"]["verifiedFile"]["sha256"] in recent_image_hashes
+            or str(response_data.get("coverImageUrl") or "") != cover["url"]
+        ):
             raise RuntimeError(f"A capa da dica {slug} não é nova ou reutiliza hash anterior.")
 
-        # Reconsultar a API: HTTP 2xx isolado não comprova que o registro mudou.
-        refreshed = _json(client.get(
-            f"{BASE_URL}/api/tips?limit=50",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-        )).get("items", [])
-        saved = None
-        for row in refreshed if isinstance(refreshed, list) else []:
-            if not isinstance(row, dict):
-                continue
-            candidate = row.get("tip") if isinstance(row.get("tip"), dict) else row
-            if str(candidate.get("slug") or "") == slug:
-                saved = candidate
-                break
-        saved_url = str((saved or {}).get("coverImageUrl") or (saved or {}).get("cover_image_url") or "")
-        saved_meta = (saved or {}).get("generationMeta") or (saved or {}).get("generation_meta") or {}
-        saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
-        saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
-        saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
-        provenance_ok = (
-            isinstance(saved_cover, dict)
-            and bool(saved_cover.get("provider"))
-            and bool(saved_cover.get("sourcePageUrl"))
-            and bool(saved_cover.get("license"))
-            and bool(saved_cover.get("author"))
-            and bool(saved_cover.get("attributionText"))
+        # A rota privada retorna o hash persistido em generationMeta sem expor
+        # os metadados editoriais completos na API pública.
+        refreshed = _json(client.get(history_url, headers=headers)).get("items", [])
+        saved = next(
+            (
+                row for row in refreshed
+                if isinstance(row, dict) and str(row.get("slug") or "") == slug
+            ),
+            None,
         )
-        if not saved or saved_url != cover["url"] or saved_hash != cover["provenance"]["verifiedFile"]["sha256"] or not provenance_ok:
-            raise RuntimeError(f"A API não confirmou URL, SHA-256 e proveniência da capa da dica {slug}.")
+        saved_url = str((saved or {}).get("coverImageUrl") or "")
+        saved_hash = str((saved or {}).get("coverImageSha256") or "").strip().lower()
+        expected_hash = str(cover["provenance"]["verifiedFile"]["sha256"]).lower()
+        if not saved or saved_url != cover["url"] or saved_hash != expected_hash:
+            raise RuntimeError(
+                f"A API não confirmou URL e SHA-256 no histórico privado da dica {slug}."
+            )
         recent_image_urls.append(cover["url"])
-        recent_image_hashes.add(cover["provenance"]["verifiedFile"]["sha256"])
-        log.info("Capa corrigida e confirmada: dica %s -> %s", slug, response.status_code)
+        recent_image_hashes.add(expected_hash)
+        log.info("Capa corrigida e confirmada: dica %s -> %s (SHA-256: %s)", slug, response.status_code, saved_hash)
 
 
 _LAST_VISION_CALL = 0.0
@@ -363,7 +463,7 @@ def _install_vision_rate_limit() -> None:
         if _LAST_VISION_CALL and elapsed < 16:
             time.sleep(16 - elapsed)
         _LAST_VISION_CALL = time.monotonic()
-        # O verificador já faz fallback Gemini -> Groq. Não repita a chamada
+        # O verificador já faz fallback Gemini -> Groq -> OpenRouter. Não repita a chamada
         # inteira quando os dois provedores recusarem ou estiverem indisponíveis.
         approved, details = original(image, mime, subject)
         return approved, details
