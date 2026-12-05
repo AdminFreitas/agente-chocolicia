@@ -8,7 +8,8 @@ O agente Python pesquisa, escolhe pautas, gera, valida e publica automaticamente
 
 **Agente Python**
 - Escolher automaticamente pautas de receitas e dicas.
-- Pesquisar e gerar conteúdo culinário.
+- Gerar conteúdo culinário pelo serviço compartilhado `services.llm_service`, após selecionar a pauta e consultar o histórico de publicações.
+- Buscar e validar capas em provedores externos antes de enviar o conteúdo à API.
 - Corrigir automaticamente erros recuperáveis.
 - Validar estrutura, coerência culinária, originalidade, SEO e contrato.
 - Publicar automaticamente pela API oficial.
@@ -25,11 +26,11 @@ Não existe revisão humana ou autorização individual por publicação. O agen
 
 ### Receitas
 
-Ponto de entrada: `rodar_conteudo.py`. O workflow agendado deve escolher tema e subcategoria automaticamente, gerar a receita e enviá-la à API de Production com publicação habilitada.
+Ponto de entrada ativo: `rodar_conteudo.py`. O workflow chama `python rodar_conteudo.py --tipo receita --tema automatico --send --publish`. O script seleciona pauta/subcategoria, consulta receitas recentes, gera o texto diretamente por `services.llm_service`, busca e valida a capa e envia à API do site. Ele não chama `agente_receitas/agents/pesquisador.py` nem o pipeline alternativo de `agente_receitas/`.
 
 ### Dicas
 
-Ponto de entrada: `python -m pipeline.gerar_dica`. O workflow agendado deve escolher o tópico automaticamente, gerar, validar e publicar em Production.
+Ponto de entrada ativo: `python -m pipeline.gerar_dica`. O workflow escolhe tópico e ângulo, gera o texto por `services.llm_service`, busca/valida a capa e publica pela API. A variável de pesquisa Tavily, se configurada no workflow, não significa que esse pipeline esteja consultando Tavily.
 
 ## Execução e ambientes
 
