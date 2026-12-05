@@ -20,3 +20,30 @@ def test_data_e_comparada_no_fuso_de_brasilia():
 
 def test_sem_publicacoes():
     assert not publicado_hoje({"items": []}, AGORA)
+
+
+def test_main_bloqueia_publicacao_quando_historico_indisponivel(tmp_path, monkeypatch):
+    import scripts.ja_publicado_hoje as guard
+    from unittest.mock import patch
+    output = tmp_path / "github-output.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr("sys.argv", ["ja_publicado_hoje.py", "dica"])
+    monkeypatch.setattr(guard.time, "sleep", lambda _seconds: None)
+    with patch.object(guard, "consultar", side_effect=RuntimeError("site indisponivel")):
+        assert guard.main() == 1
+    recorded = output.read_text(encoding="utf-8")
+    assert "pular=true\n" in recorded
+    assert "verificacao=erro\n" in recorded
+
+
+def test_main_prossegue_somente_apos_confirmar_historico(tmp_path, monkeypatch):
+    import scripts.ja_publicado_hoje as guard
+    from unittest.mock import patch
+    output = tmp_path / "github-output.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr("sys.argv", ["ja_publicado_hoje.py", "dica"])
+    with patch.object(guard, "consultar", return_value={"items": []}):
+        assert guard.main() == 0
+    recorded = output.read_text(encoding="utf-8")
+    assert "pular=false\n" in recorded
+    assert "verificacao=ok\n" in recorded
