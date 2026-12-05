@@ -138,6 +138,7 @@ class ImageSelector:
         faz o download seguro (com proteção SSRF) e persiste os metadados.
         """
         queries = self._gerar_queries(titulo, categoria, subcategoria, ingredientes)
+        verificacoes_visuais = 0
         
         # Filtra provedores ativos e disponíveis
         provedores_ativos = [p for p in self.providers if p.is_available()]
@@ -179,6 +180,8 @@ class ImageSelector:
                         ),
                     }
                     for candidata in validos[:8]:
+                        if verificacoes_visuais >= 8:
+                            break
                         hosts = hosts_por_provedor.get(candidata.provider, ())
                         if not hosts:
                             continue
@@ -186,6 +189,7 @@ class ImageSelector:
                             baixada = baixar_imagem_em_memoria(
                                 candidata.original_image_url, hosts_permitidos=hosts
                             )
+                            verificacoes_visuais += 1
                             correta, visao = verificar_correspondencia_visual(
                                 baixada.conteudo, baixada.mime, descricao_alvo
                             )
@@ -203,6 +207,8 @@ class ImageSelector:
                         except Exception as exc:
                             logger.warning("Candidata de capa recusada (%s)", type(exc).__name__)
                     if escolhido is None:
+                        if verificacoes_visuais >= 8:
+                            return None
                         continue
 
                     slug_base = re.sub(r"[^\w-]", "-", titulo.lower())[:30]
