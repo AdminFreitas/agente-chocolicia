@@ -286,7 +286,7 @@ class DicaFlowTests(unittest.TestCase):
         with patch.object(repair_published_covers, "_json", return_value={"items": []}):
             with self.assertRaisesRegex(RuntimeError, "Dicas obrigatórias ausentes"):
                 repair_published_covers._repair_tips(
-                    SimpleNamespace(), "token", [], set(),
+                    SimpleNamespace(get=lambda *args, **kwargs: None), "token", [], set(),
                 )
 
     def test_topico_desconhecido_e_rejeitado(self):
