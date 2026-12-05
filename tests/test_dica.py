@@ -164,14 +164,18 @@ class DicaFlowTests(unittest.TestCase):
             with patch.object(gerar_dica.PixabayProvider, "is_available", return_value=True):
                 with patch.object(gerar_dica.PixabayProvider, "search", return_value=[candidata]):
                     with patch.object(gerar_dica.PexelsProvider, "is_available", return_value=False):
-                        with patch.object(gerar_dica, "_validar_arquivo_capa", return_value={
-                            "width": 1920, "height": 1280, "mime": "image/jpeg", "sha256": "b" * 64,
-                        }) as validar:
-                            capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
+                        with patch.object(gerar_dica, "baixar_imagem_em_memoria", return_value=SimpleNamespace(
+                            largura=1920, altura=1280, mime="image/jpeg", sha256="b" * 64, conteudo=b"imagem",
+                        )) as baixar:
+                            with patch.object(gerar_dica, "verificar_correspondencia_visual", return_value=(
+                                True, {"match": True, "confidence": 0.95, "description": "Chocolate preparado em bancada"}
+                            )) as validar:
+                                capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
         self.assertEqual(capa["provenance"]["provider"], "pixabay")
         self.assertEqual(capa["provenance"]["author"], "Autora Teste")
         self.assertEqual(capa["provenance"]["license"], "Pixabay Content License")
         validar.assert_called_once()
+        baixar.assert_called_once()
 
     def test_pixabay_com_arquivo_invalido_faz_fallback_para_pexels(self):
         pixabay = StandardImageResult(
@@ -199,13 +203,30 @@ class DicaFlowTests(unittest.TestCase):
                 with patch.object(gerar_dica.PixabayProvider, "search", return_value=[pixabay]):
                     with patch.object(gerar_dica.PexelsProvider, "is_available", return_value=True):
                         with patch.object(gerar_dica.PexelsProvider, "search", return_value=[pexels]):
-                            with patch.object(gerar_dica, "_validar_arquivo_capa", side_effect=[
+                            with patch.object(gerar_dica, "baixar_imagem_em_memoria", side_effect=[
                                 gerar_dica.DicaInvalida("imagem inválida"),
-                                {"width": 1920, "height": 1280, "mime": "image/jpeg", "sha256": "c" * 64},
+                                SimpleNamespace(largura=1920, altura=1280, mime="image/jpeg", sha256="c" * 64, conteudo=b"imagem"),
                             ]):
-                                capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
+                                with patch.object(gerar_dica, "verificar_correspondencia_visual", return_value=(
+                                    True, {"match": True, "confidence": 0.95, "description": "Chocolate sendo temperado"}
+                                )):
+                                    capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
         self.assertEqual(capa["provenance"]["provider"], "pexels")
         self.assertEqual(capa["provenance"]["author"], "Autora Pexels")
+
+    def test_rotacao_automatica_evitaria_categoria_publicada_nas_tres_ultimas(self):
+        rng = SimpleNamespace(choice=lambda opcoes: opcoes[0])
+        topico = gerar_dica.escolher_topico(
+            "automatico", rng=rng,
+            topicos_recentes=["equipamentos-uso", "equipamentos-uso", "equipamentos-uso"],
+        )
+        self.assertNotEqual(topico, "equipamentos-uso")
+
+    def test_busca_de_imagem_usa_o_assunto_real_e_nao_categoria_generica(self):
+        consultas = gerar_dica._consultas_imagem_dica("Mousse de maracujá aerada")
+        self.assertIn("Mousse de maracujá aerada", consultas)
+        self.assertTrue(any("passion fruit" in consulta for consulta in consultas))
+        self.assertFalse(any("thermometer" in consulta for consulta in consultas))
 
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):
