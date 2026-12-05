@@ -105,8 +105,6 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
             cover = meta.get("cover") if isinstance(meta, dict) else None
             if not isinstance(cover, dict):
                 cover = {}
-            storage = cover.get("storage") if isinstance(cover.get("storage"), dict) else {}
-            receipt = cover.get("verifiedFile") if isinstance(cover.get("verifiedFile"), dict) else {}
             listed = next((item for item in items if isinstance(item, dict) and str(item.get("slug") or "") == slug), {})
             source_url = str(cover.get("sourceImageUrl") or listed.get("coverImageUrl") or listed.get("cover_image_url") or "")
             provider = str(cover.get("provider") or "")
