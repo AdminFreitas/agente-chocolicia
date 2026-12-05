@@ -254,6 +254,7 @@ def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | No
     imagens_recentes = set(imagens_recentes or [])
     provedores = (PixabayProvider(), PexelsProvider())
     falhas: list[str] = []
+    verificacoes_visuais = 0
 
     for query in queries:
         for provedor in provedores:
@@ -266,6 +267,8 @@ def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | No
                 falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
                 continue
             for candidata in candidatas:
+                if verificacoes_visuais >= 8:
+                    break
                 if candidata.provider != provedor.name or candidata.original_image_url in imagens_recentes:
                     continue
                 licenca=classificar_licenca(candidata.provider,candidata.license,candidata.license_url)
@@ -281,6 +284,7 @@ def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | No
                     baixada=baixar_imagem_em_memoria(candidata.original_image_url,hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
                     if baixada.largura<1280 or baixada.altura<=0 or baixada.largura<baixada.altura:
                         raise DicaInvalida("arquivo sem dimensão horizontal adequada")
+                    verificacoes_visuais += 1
                     aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,titulo)
                     if not aprovada:
                         falhas.append(f"{provedor.name}: imagem fora do assunto ({visao.get('description') or visao.get('reason') or 'não confirmada'})")
