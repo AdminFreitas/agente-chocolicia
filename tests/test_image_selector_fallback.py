@@ -21,12 +21,14 @@ class FakeProvider:
 
 
 def candidate(provider, index):
+    image_host = "cdn.pixabay.com" if provider == "pixabay" else "images.pexels.com"
+    page_host = "pixabay.com" if provider == "pixabay" else "pexels.com"
     return StandardImageResult(
         provider=provider,
         provider_image_id=f"{provider}-{index}",
         title="Imagem de teste",
-        original_image_url=f"https://{"cdn.pixabay.com" if provider == "pixabay" else "images.pexels.com"}/{index}.jpg",
-        original_page_url=f"https://{"pixabay.com" if provider == "pixabay" else "pexels.com"}/photo/{index}",
+        original_image_url=f"https://{image_host}/{index}.jpg",
+        original_page_url=f"https://{page_host}/photo/{index}",
         photographer="Autor",
         photographer_url=None,
         license="CC0",
