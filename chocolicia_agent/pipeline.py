@@ -62,8 +62,9 @@ SENSITIVE_PATTERN = re.compile(
     r"validade|prazo de consumo|armazen.{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|produto)|"
     r"(?:alimento|ingrediente|recheio|doce|chocolate|produto).{0,35}armazen|"
     r"conserva(?:ção|r).{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|produto)|"
-    r"refrigera|congel|descongel|contamina|segurança alimentar|intoxica|"
-    r"higien.{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|utens[ií]lio|superf[ií]cie|bancada)|"
+    r"refrigera|geladeira|freezer|resfriar|congel|descongel|contamina|segurança alimentar|intoxica|"
+    r"higien.{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|utens[ií]lio|superf[ií]cie|bancada|equipamento)|"
+    r"lavar.{0,25}(?:utens[ií]lio|superf[ií]cie|bancada|equipamento em contato com alimento)|"
     r"temperatura.{0,25}(?:interna|de armazenamento|de conservação|de refrigeração)|"
     r"(?:interna|armazenamento|conservação|refrigeração).{0,25}temperatura",
     re.I,
