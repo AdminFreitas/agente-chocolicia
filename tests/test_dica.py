@@ -66,6 +66,9 @@ class DicaFlowTests(unittest.TestCase):
         }, clear=False)
         self.env.start()
         self.addCleanup(self.env.stop)
+        self.history = patch.object(gerar_dica, "_listar_dicas_recentes", return_value=[])
+        self.history.start()
+        self.addCleanup(self.history.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.output = patch.object(gerar_dica, "OUTPUT_DIR", Path(self.tmp.name))
@@ -244,6 +247,21 @@ class DicaFlowTests(unittest.TestCase):
         self.assertIn("Mousse de maracujá aerada", consultas)
         self.assertTrue(any("passion fruit" in consulta for consulta in consultas))
         self.assertFalse(any("thermometer" in consulta for consulta in consultas))
+
+    def test_historico_sem_titulo_nao_quebra_e_preserva_metadados(self):
+        resposta = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"items": [{
+                "slug": "registro-sem-titulo",
+                "coverImageUrl": "https://images.pexels.com/old.jpg",
+                "generationMeta": {"cover": {"verifiedFile": {"sha256": "d" * 64}}},
+            }]},
+        )
+        with patch.object(gerar_dica.httpx, "get", return_value=resposta):
+            historico = gerar_dica._listar_dicas_recentes("https://site.example", limite=30)
+        self.assertEqual(len(historico), 1)
+        self.assertEqual(historico[0]["title"], "")
+        self.assertEqual(historico[0]["image_sha256"], "d" * 64)
 
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):
