@@ -29,7 +29,7 @@ def build_services(
     from agente_receitas.agents.pesquisador import carregar_fontes, pesquisar_receita
     from agente_receitas.pipeline.gerar_receitas import DependenciasReceita, ValidadorPontoUnico
     from agente_receitas.services.busca_service import LeitorHTTP
-    from agente_receitas.services.image_providers import ImageSelector, ImagensUsadasMemoria, SemVisao
+    from agente_receitas.services.image_providers import ImageSelector, ImagensUsadasMemoria, GeminiVerificadorVisao
     from agente_receitas.services.image_generation import gerar_imagem
     cfg_fontes = carregar_fontes()
     leitor = LeitorHTTP(fontes=cfg_fontes["fontes"], timeout=runtime.settings.request_timeout)
@@ -51,7 +51,7 @@ def build_services(
         catalogo=runtime.catalog,
         selector=ImageSelector(),
         usadas=runtime.store or ImagensUsadasMemoria(),
-        visao=getattr(runtime, "vision", None) or SemVisao(),
+        visao=getattr(runtime, "vision", None) or GeminiVerificadorVisao(),
         validador=ValidadorPontoUnico(),
         gerar_imagem=gerar_imagem if getattr(runtime.settings, "image_generation_enabled", False) else None,
     )
