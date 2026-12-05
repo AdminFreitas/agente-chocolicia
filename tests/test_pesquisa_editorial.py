@@ -76,6 +76,17 @@ def test_fonte_com_injecao_e_descartada(monkeypatch):
     extract.assert_not_called()
 
 
+def test_resultado_sem_titulo_nao_vira_titulo_inventado(monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    sem_titulo = _result("panelinha.com.br", 1)
+    sem_titulo["title"] = ""
+    with patch.object(pesquisa_editorial.httpx, "post", return_value=_response([sem_titulo])):
+        with patch.object(pesquisa_editorial.llm_service, "gerar_texto_com_metadados") as extract:
+            with pytest.raises(pesquisa_editorial.PesquisaEditorialError, match="Pesquisa insuficiente"):
+                pesquisa_editorial.pesquisar_pauta("dica", "organização da bancada")
+    extract.assert_not_called()
+
+
 def test_falta_de_tavily_bloqueia_pesquisa(monkeypatch):
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     with pytest.raises(pesquisa_editorial.PesquisaEditorialError, match="TAVILY_API_KEY ausente"):
