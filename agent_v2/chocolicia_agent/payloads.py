@@ -31,7 +31,12 @@ def _cover_fields(cover: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
     return cover["source_url"], cover["alt"], metadata
 
 
-def recipe_payload(content: dict[str, Any], cover: dict[str, Any], model: str) -> dict[str, Any]:
+def recipe_payload(
+    content: dict[str, Any],
+    cover: dict[str, Any],
+    model: str,
+    research_sources: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     category = content.get("category")
     subcategory = content.get("subcategorySlug")
     if category not in RECIPE_TAXONOMY or subcategory not in RECIPE_TAXONOMY[category]:
@@ -58,7 +63,11 @@ def recipe_payload(content: dict[str, Any], cover: dict[str, Any], model: str) -
         "difficulty": content["difficulty"],
         "status": "published",
         "aiModel": model,
-        "generationMeta": {"agent": "chocolicia-agent-v2", "cover": cover_meta},
+        "generationMeta": {
+            "agent": "chocolicia-agent-v2",
+            "editorial": {"research_sources": research_sources or []},
+            "cover": cover_meta,
+        },
         "agentTopicSlug": slugify(content["title"]),
     }
 
@@ -78,7 +87,7 @@ def tip_payload(content: dict[str, Any], cover: dict[str, Any], model: str) -> d
         "coverImageAlt": image_alt,
         "metaTitle": content["title"][:180],
         "metaDescription": (content.get("excerpt") or content["title"])[:320],
-        "tags": content.get("tags", [])[:30],
+        "tags": [],
         "images": [],
         "status": "published",
         "generationMeta": {
