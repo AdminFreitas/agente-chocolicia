@@ -155,7 +155,7 @@ def run(args: argparse.Namespace) -> dict:
         logger.info("Pauta automática definida: tema=%s subcategoria=%s", args.tema, args.subcategoria)
         pesquisa = pesquisar_pauta("receita", args.tema, args.subcategoria or "", args.assunto or "")
         prompt = prompt_for(args.tipo, args.tema, args.subcategoria, args.assunto)
-        prompt += "\\n\\n" + pesquisa["context"]
+        prompt += "\n\n" + pesquisa["context"]
         resposta = llm_service.gerar_texto_com_metadados("criacao", prompt)
         generated = _json_da_resposta(resposta["texto"])
         modelo = f"{resposta.get('provedor', '')}:{resposta.get('modelo', '')}"[:120]
