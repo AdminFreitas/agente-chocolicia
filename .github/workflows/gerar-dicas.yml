@@ -1,10 +1,9 @@
 name: Gerar dica (Chocolícia)
 
-# Horário em Brasília, fora do início da hora para reduzir atraso/descarte pelo scheduler.
-# O timezone é explícito para não depender de conversão manual para UTC.
+# Publicação automática diária às 09:00, horário de Brasília.
 on:
   schedule:
-    - cron: "23 9 * * 2,5"
+    - cron: "0 9 * * *"
       timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
