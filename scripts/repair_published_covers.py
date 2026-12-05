@@ -256,7 +256,10 @@ def _repair_tips(
 
     for slug in sorted(TIPS_TO_REPAIR):
         item = by_slug[slug]
-        contexto = " ".join((item["title"], item["excerpt"], item["content"][:1800]))
+        contexto = (
+            f"Título: {item['title']}. Resumo: {item['excerpt']}. "
+            f"Categoria: {item['topic']}. Conteúdo de apoio: {item['content'][:1800]}"
+        )
         cover = _cover_image_data(
             item["title"], item["topic"], recent_image_urls,
             sorted(recent_image_hashes), contexto,
