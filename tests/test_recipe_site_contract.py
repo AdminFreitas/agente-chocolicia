@@ -54,6 +54,20 @@ def payload():
     )[0]
 
 
+def test_chave_de_receita_permanece_igual_ao_trocar_tema_na_mesma_execucao():
+    primeira = build_payload(
+        "receita", GENERATED, topic="Bolos de chocolate", cover=COVER,
+        model="gemini:flash", phase=1, publish=False,
+        subcategoria="bolos-de-chocolate", run_id="github-run-123",
+    )[0]
+    segunda = build_payload(
+        "receita", GENERATED, topic="Sobremesas", cover=COVER,
+        model="gemini:flash", phase=1, publish=False,
+        subcategoria="bolos-de-chocolate", run_id="github-run-123",
+    )[0]
+    assert primeira["agentIdempotencyKey"] == segunda["agentIdempotencyKey"]
+
+
 def test_payload_contem_campos_obrigatorios_do_site():
     data = payload()
     assert data["category"] == "Bolos"
