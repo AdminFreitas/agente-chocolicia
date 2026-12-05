@@ -6,6 +6,8 @@ canônicas continuam no backend do site; nenhuma regra local substitui o Zod.
 from __future__ import annotations
 
 import re
+import base64
+import hashlib
 from typing import Any
 from urllib.parse import urlparse
 
@@ -70,6 +72,12 @@ def validate_recipe(payload: dict[str, Any]) -> None:
         raise ContractError("Arquivo de capa precisa ser WebP horizontal com largura mínima de 1280px.")
     if not re.fullmatch(r"[a-f0-9]{64}", str(verified.get("sha256", ""))):
         raise ContractError("Hash SHA-256 da capa inválido.")
+    try:
+        image_bytes = base64.b64decode(payload["coverImageDataBase64"], validate=True)
+    except Exception as exc:
+        raise ContractError("Bytes da capa não são Base64 válido.") from exc
+    if hashlib.sha256(image_bytes).hexdigest() != verified["sha256"]:
+        raise ContractError("Hash SHA-256 não corresponde aos bytes da capa.")
     if visual.get("match") is not True or float(visual.get("confidence", 0)) < 0.8:
         raise ContractError("Imagem sem confirmação visual suficiente.")
     if visual.get("composition_ok") is not True or visual.get("contains_people") is not False or visual.get("contains_text_or_logo") is not False:
