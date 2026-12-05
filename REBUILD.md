@@ -22,20 +22,20 @@ A reconstrução está isolada em `rebuild/clean-agent-core` e no PR #41. A `mai
 
 ## Testes
 
-Última execução offline no GitHub Actions: **17 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads, detecção específica de temas sensíveis e respostas HTTP 201/200 idempotente. Os testes não acessaram o site Production nem o Neon.
+Última execução offline no GitHub Actions: **17 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads, detecção específica de temas sensíveis e respostas HTTP 201/200 idempotente. Esses testes não acessaram o site Production nem o Neon. Depois deles, foi iniciada uma integração controlada para as duas publicações previamente autorizadas. Uma etapa de receita já terminou com sucesso em um dos runs; a dica e um segundo run ainda estão em andamento, portanto a integração completa ainda não está validada.
 
 O workflow de teste foi temporário e removido após a execução. A branch mantém exatamente os dois workflows de produção.
 
 ## Pendências antes de substituir o agente
 
-1. Executar teste de integração controlado com os provedores reais e a API do site, usando as publicações de receita e dica já autorizadas, sem alterar diretamente o banco.
-2. Confirmar que as capas reais passam pela visão e são armazenadas pelo backend no Blob.
+1. Concluir a integração controlada já iniciada e confirmar o resultado final das duas publicações autorizadas.
+2. Confirmar que as capas reais passaram pela visão e foram armazenadas pelo backend no Blob.
 3. Confirmar que os conteúdos publicados aparecem em `/receitas` e `/dicas`.
 4. Só então integrar o PR #41 na `main` e observar a primeira execução agendada. A publicação automática não é considerada comprovada antes disso.
 
 ## Regras de segurança
 
-- Não acessar nem alterar diretamente o banco de produção.
+- Não acessar nem alterar diretamente o banco de produção; toda escrita autorizada ocorre exclusivamente pela API oficial do site.
 - Não executar migrations, seeds, deletes ou reparos no banco durante a reconstrução.
 - Não publicar drafts, mocks ou conteúdo de teste.
 - Não considerar HTTP 200 sucesso sem confirmação explícita de replay idempotente.
