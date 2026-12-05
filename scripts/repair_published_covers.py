@@ -34,6 +34,7 @@ RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
         "expected": "mousse de maracujá",
         "terms": [
+            "mousse de maracujá",
             "mousse de maracuja Brazilian passion fruit dessert",
             "Brazilian passion fruit mousse in glass bowl with seeds",
             "mousse de maracuja sobremesa cremosa em taca",
