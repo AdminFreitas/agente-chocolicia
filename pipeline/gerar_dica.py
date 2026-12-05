@@ -441,6 +441,34 @@ def validar_payload(payload: dict) -> None:
 
 
 
+def _tokens_editoriais(texto: str) -> set[str]:
+    normalizado = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode("ascii")
+    ignorar = {"como", "para", "com", "uma", "das", "dos", "que", "sem", "mais", "depois", "quando", "sobre"}
+    return {token for token in normalizado.split() if len(token) > 3 and token not in ignorar}
+
+
+def _validar_novidade_editorial(dados: dict, topico: str, angulo: str, titulos_recentes: list[str]) -> None:
+    titulo = str(dados.get("titulo") or "")
+    corpo = str(dados.get("corpo") or "")
+    texto = unicodedata.normalize("NFKD", f"{titulo} {corpo}".lower()).encode("ascii", "ignore").decode("ascii")
+    historico = " ".join(titulos_recentes[:12])
+    historico_normalizado = unicodedata.normalize("NFKD", historico.lower()).encode("ascii", "ignore").decode("ascii")
+    pauta_normalizada = unicodedata.normalize("NFKD", angulo.lower()).encode("ascii", "ignore").decode("ascii")
+
+    termos_repetidos = ("termometro", "temperagem", "temperar chocolate")
+    if any(termo in historico_normalizado for termo in termos_repetidos):
+        if any(termo in texto for termo in termos_repetidos) and not any(termo in pauta_normalizada for termo in termos_repetidos):
+            raise DicaInvalida("Tema repetido: o histórico recente já contém termômetro/temperagem. Publicação bloqueada.")
+
+    tokens_novo = _tokens_editoriais(titulo)
+    for anterior in titulos_recentes[:12]:
+        tokens_antigo = _tokens_editoriais(anterior)
+        if len(tokens_novo) >= 3 and len(tokens_antigo) >= 3:
+            semelhanca = len(tokens_novo & tokens_antigo) / max(1, len(tokens_novo | tokens_antigo))
+            if semelhanca >= 0.55:
+                raise DicaInvalida(f"Título muito semelhante a uma dica já publicada: {anterior}")
+
+
 def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_run: bool = False, publish: bool = False) -> dict:
     if target not in {"preview", "producao"}:
         raise DicaInvalida("target deve ser 'preview' ou 'producao'.")
@@ -456,12 +484,7 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     angulo=random.choice(TOPICOS[topico][1])
     resposta=llm_service.gerar_texto_com_metadados("criacao",montar_prompt(topico,angulo,titulos_recentes))
     dados=llm_service.parsear_resposta_padrao(resposta["texto"])
-    titulo_normalizado=unicodedata.normalize("NFKD", dados.get("titulo", "").lower()).encode("ascii","ignore").decode("ascii")
-    historico_normalizado=" ".join(unicodedata.normalize("NFKD", titulo.lower()).encode("ascii","ignore").decode("ascii") for titulo in titulos_recentes[:12])
-    if any(termo in titulo_normalizado and termo in historico_normalizado for termo in ("termometro", "temperagem", "temperar chocolate")):
-        raise DicaInvalida("Pauta repetida: o agente tentou publicar novamente sobre termômetro/temperagem. A publicação foi bloqueada.")
-    if any(termo in titulo_normalizado for termo in ("termometro", "temperagem")) and not any(termo in unicodedata.normalize("NFKD", angulo.lower()).encode("ascii","ignore").decode("ascii") for termo in ("termometro", "temperagem")):
-        raise DicaInvalida("O título gerado não corresponde à pauta selecionada; publicação bloqueada.")
+    _validar_novidade_editorial(dados, topico, angulo, titulos_recentes)
     run_id=os.getenv("GITHUB_RUN_ID","").strip() or str(uuid4())
     phase=int(os.getenv("AGENT_PHASE","0"))
     # Publicação autônoma: o mesmo agente gera, valida regras determinísticas e publica.
