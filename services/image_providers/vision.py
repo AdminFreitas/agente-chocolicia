@@ -12,27 +12,45 @@ def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> 
         from google.genai import types
         client = genai.Client(api_key=api_key)
         prompt = (
-            "Você verifica capas editoriais. Examine a fotografia anexada e responda somente "
-            "JSON: {match:boolean, confidence:number, description:string}. "
-            f"O assunto exato que a foto precisa mostrar é: {assunto}. "
-            "Marque match=true somente se o objeto principal corresponder claramente. "
-            "Não aceite uma imagem apenas genericamente relacionada a comida, chocolate ou confeitaria. "
-            "Bolo não corresponde a mousse de maracujá; barras de chocolate não correspondem a "
-            "termômetro, batedeira ou mixer; utensílios genéricos não correspondem a equipamento específico. "
-            "Julgue somente os pixels, não o nome, URL ou texto alternativo. Na dúvida, match=false "
-            "e confidence abaixo de 0.8."
+            "Você é um verificador rigoroso de fotografia editorial. Analise os pixels da imagem. "
+            "Responda somente JSON válido com os campos: match (boolean), confidence (number), "
+            "description (string), contains_people (boolean), contains_text_or_logo (boolean), "
+            "composition_ok (boolean). "
+            f"O assunto visual exato que a imagem precisa representar é: {assunto}. "
+            "match=true somente quando o objeto ou prato principal for claramente o assunto exato; "
+            "não aceite imagem genericamente relacionada a comida, chocolate ou confeitaria. "
+            "Uma foto de bolo não corresponde a mousse de maracujá. Barras de chocolate não "
+            "correspondem a termômetro, batedeira ou mixer. Para equipamentos, o equipamento "
+            "específico deve estar claramente visível. Para organização, higiene ou mise en place, "
+            "a bancada/cozinha/ingredientes descritos devem dominar a imagem. "
+            "contains_people=true se houver pessoa reconhecível ou mãos em destaque. "
+            "contains_text_or_logo=true se houver texto sobreposto, marca d'água ou logotipo. "
+            "composition_ok=true somente se a foto for horizontal, nítida e adequada como capa. "
+            "Julgue somente os pixels, nunca o nome do arquivo, URL ou texto alternativo. "
+            "Na dúvida, match=false e confidence abaixo de 0.8."
         )
-        response=client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL","gemini-3.8-flash"),
-            contents=[prompt,types.Part.from_bytes(data=imagem,mime_type=mime)],
-            config=types.GenerateContentConfig(response_mime_type="application/json",temperature=0),
+        response = client.models.generate_content(
+            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+            contents=[prompt, types.Part.from_bytes(data=imagem, mime_type=mime)],
+            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0),
         )
-        data=json.loads((response.text or "").strip())
-        confidence=float(data.get("confidence",0))
-        return data.get("match") is True and confidence >= 0.8, {
+        data = json.loads((response.text or "").strip())
+        confidence = float(data.get("confidence", 0))
+        detalhes = {
             "match": data.get("match") is True,
             "confidence": confidence,
-            "description": str(data.get("description",""))[:240],
+            "description": str(data.get("description", ""))[:240],
+            "contains_people": data.get("contains_people"),
+            "contains_text_or_logo": data.get("contains_text_or_logo"),
+            "composition_ok": data.get("composition_ok"),
         }
+        aprovado = (
+            detalhes["match"]
+            and confidence >= 0.8
+            and detalhes["contains_people"] is False
+            and detalhes["contains_text_or_logo"] is False
+            and detalhes["composition_ok"] is True
+        )
+        return aprovado, detalhes
     except Exception as exc:
         return False, {"reason": f"verificação visual indisponível: {type(exc).__name__}"}

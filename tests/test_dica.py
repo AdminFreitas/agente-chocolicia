@@ -88,6 +88,23 @@ class DicaFlowTests(unittest.TestCase):
         )
         self.cover_validation.start()
         self.addCleanup(self.cover_validation.stop)
+        self.cover_download = patch.object(
+            gerar_dica,
+            "baixar_imagem_em_memoria",
+            return_value=SimpleNamespace(
+                largura=1600, altura=1200, mime="image/jpeg",
+                sha256="a" * 64, conteudo=b"imagem-de-teste",
+            ),
+        )
+        self.cover_download.start()
+        self.addCleanup(self.cover_download.stop)
+        self.cover_vision = patch.object(
+            gerar_dica,
+            "verificar_correspondencia_visual",
+            return_value=(True, {"match": True, "confidence": 0.95, "description": "Imagem de teste"}),
+        )
+        self.cover_vision.start()
+        self.addCleanup(self.cover_vision.stop)
 
     def test_dry_run_gera_payload_do_contrato_tips_sem_rede(self):
         with patch.object(gerar_dica, "ClienteSite") as cliente:

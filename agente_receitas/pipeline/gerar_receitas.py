@@ -116,6 +116,19 @@ def gerar_receita(deps: DependenciasReceita, pauta: dict, *, fase: int, run_id: 
             gerada = deps.gerar_imagem(imagem.cover.get("imagePrompt", conteudo["titulo"]))
             imagem.conteudo = gerada.conteudo
             imagem.meta.update({"mime": gerada.mime, "sha256": gerada.sha256, "provider": "agent-image", "provider_image_id": gerada.sha256})
+            if not isinstance(imagem.conteudo, (bytes, bytearray)) or not imagem.conteudo:
+                raise ValueError("A geração de capa não retornou bytes de imagem.")
+            if deps.visao is None:
+                raise ValueError("Verificação visual não configurada; publicação bloqueada.")
+            resultado_visao = deps.visao.verificar(
+                bytes(imagem.conteudo), gerada.mime, conteudo.get("titulo", "")
+            )
+            if not resultado_visao.aprovado:
+                raise ValueError(
+                    "A capa gerada não corresponde visualmente à receita: "
+                    + ", ".join(resultado_visao.reprovados())
+                )
+            imagem.meta["vision"] = resultado_visao.observacao
         except Exception as exc:
             return ResultadoReceita("error", "geracao_imagem", "IMG-GENERATE", ficha=ficha, criacao=criacao, revisao=revisao, seo=seo_result, imagem=imagem, motivos=[str(exc)])
     status = "published" if publicar and not dry_run and fase >= 1 else "draft"
