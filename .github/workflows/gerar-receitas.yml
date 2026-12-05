@@ -1,10 +1,9 @@
 name: Gerar receita (Agente Chocolícia)
 
-# Horário em Brasília, fora do início da hora para reduzir atraso/descarte pelo scheduler.
-# O timezone é explícito para não depender de conversão manual para UTC.
+# Publicação automática diária às 08:00, horário de Brasília.
 on:
   schedule:
-    - cron: "17 8 * * *"
+    - cron: "0 8 * * *"
       timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
