@@ -49,6 +49,39 @@ class ImageQueryBuilderTests(unittest.TestCase):
         )
         self.assertNotEqual(queries[0], "pastry kitchen")
 
+    def test_dicas_de_equipamentos_geram_consultas_do_acessorio_especifico(self):
+        queries = build_tip_image_queries(
+            "Quando usar batedor globo, pá ou gancho na batedeira",
+            "Compare os acessórios e a aplicação correta de cada um.",
+        )
+        self.assertIn("stand mixer wire whisk attachment baking equipment close up", queries)
+        self.assertIn("stand mixer flat beater paddle attachment mixing bowl", queries)
+        self.assertIn("stand mixer dough hook attachment stainless steel bowl", queries)
+
+    def test_dicas_de_gestao_geram_consultas_de_custo_e_fluxo_de_caixa(self):
+        precificacao = build_tip_image_queries(
+            "Como calcular mão de obra na precificação de doces",
+            "Considere horas de produção, custo de trabalho e margem.",
+        )
+        caixa = build_tip_image_queries(
+            "Como organizar o fluxo de caixa da confeitaria",
+            "Registre entradas, pagamentos e compras de ingredientes.",
+        )
+        self.assertIn("bakery labor cost calculation production planning notebook", precificacao)
+        self.assertIn("small bakery cash flow bookkeeping ledger calculator", caixa)
+
+    def test_dicas_de_apresentacao_geram_consultas_de_fotografia_e_transporte(self):
+        fotografia = build_tip_image_queries(
+            "Como fotografar doces usando luz natural",
+            "Monte uma cena simples para registrar a apresentação dos produtos.",
+        )
+        transporte = build_tip_image_queries(
+            "Como transportar sobremesas sem danificar a decoração",
+            "Escolha embalagem firme para o trajeto.",
+        )
+        self.assertIn("confectionery dessert photography natural window light setup", fotografia)
+        self.assertIn("dessert delivery transport cake box secure packaging", transporte)
+
 
 if __name__ == "__main__":
     unittest.main()
