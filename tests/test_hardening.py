@@ -127,11 +127,45 @@ def test_gemini_valid_visual_rejection_does_not_get_overridden_by_groq(monkeypat
     assert calls == []
 
 
+def test_vision_uses_openrouter_after_gemini_and_groq_fail(monkeypatch):
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
+    calls = []
+    monkeypatch.setattr(
+        vision, "_verificar_gemini",
+        lambda *_args: calls.append("gemini") or (_ for _ in ()).throw(RuntimeError("429")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_groq",
+        lambda *_args: calls.append("groq") or (_ for _ in ()).throw(RuntimeError("503")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_openrouter",
+        lambda *_args: calls.append("openrouter") or (True, {
+            "match": True, "confidence": 0.91, "description": "Mousse em taça",
+            "contains_people": False, "contains_text_or_logo": False,
+            "composition_ok": True, "provider": "openrouter",
+        }),
+    )
+
+    approved, details = vision.verificar_correspondencia_visual(
+        b"imagem", "image/jpeg", "mousse de maracujá em taça",
+    )
+
+    assert approved is True
+    assert details["provider"] == "openrouter"
+    assert calls == ["gemini", "groq", "openrouter"]
+
+
 def test_vision_fails_closed_when_all_providers_are_unavailable(monkeypatch):
     from services.image_providers import vision
 
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
     monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
     monkeypatch.setattr(
         vision, "_verificar_gemini",
         lambda *_args: (_ for _ in ()).throw(RuntimeError("429 RESOURCE_EXHAUSTED")),
@@ -139,6 +173,10 @@ def test_vision_fails_closed_when_all_providers_are_unavailable(monkeypatch):
     monkeypatch.setattr(
         vision, "_verificar_groq",
         lambda *_args: (_ for _ in ()).throw(RuntimeError("503 Unavailable")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_openrouter",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("401 Unauthorized")),
     )
 
     aprovado, detalhes = vision.verificar_correspondencia_visual(
@@ -148,6 +186,7 @@ def test_vision_fails_closed_when_all_providers_are_unavailable(monkeypatch):
     assert aprovado is False
     assert "gemini:RuntimeError" in detalhes["providers"]
     assert "groq:RuntimeError" in detalhes["providers"]
+    assert "openrouter:RuntimeError" in detalhes["providers"]
 
 
 def test_cover_repair_uses_persisted_hash_instead_of_expired_pixabay_url(monkeypatch):
