@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import unicodedata
 
 import httpx
@@ -22,6 +23,7 @@ from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.services.image_providers.licencas import classificar_licenca
 from agente_receitas.services.image_providers.pexels import PexelsProvider
 from agente_receitas.services.image_providers.pixabay import PixabayProvider
+from agente_receitas.services.image_providers.wikimedia import WikimediaProvider
 from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services import llm_service
 from services.image_providers.vision import verificar_correspondencia_visual
@@ -464,7 +466,7 @@ def validar_payload(payload: dict) -> None:
 def _tokens_editoriais(texto: str) -> set[str]:
     normalizado = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode("ascii")
     ignorar = {"como", "para", "com", "uma", "das", "dos", "que", "sem", "mais", "depois", "quando", "sobre"}
-    return {token for token in normalizado.split() if len(token) > 3 and token not in ignorar}
+    return {token for token in re.findall(r"[a-z0-9]{4,}", normalizado) if token not in ignorar}
 
 
 def _validar_novidade_editorial(
