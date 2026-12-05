@@ -21,6 +21,7 @@ from agente_receitas.services.image_providers.storage import baixar_imagem_em_me
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.integration.contratos import ReceitaV1
 from services import llm_service
+from services.image_providers.vision import verificar_correspondencia_visual
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("rodar_conteudo")
@@ -184,33 +185,59 @@ def run(args: argparse.Namespace) -> dict:
                     "Configure PIXABAY_API_KEY ou PEXELS_API_KEY no repositório do agente."
                 )
 
-        # O site Production exige o arquivo da capa para armazená-lo no Vercel Blob.
-        # Baixa apenas do host autorizado pelo provedor selecionado, valida o arquivo
-        # e gera WebP/base64 dentro do limite do contrato compartilhado.
+        # Reaproveita exatamente os bytes que passaram pela visão quando vieram do seletor.
         provider_name = str(cover.get("provider", "")).strip().lower()
-        # A interface ImageProvider atual não declara IMAGE_HOSTS. Use uma
-        # allowlist explícita por provedor, sem confiar em atributo inexistente.
-        hosts_por_provedor = {
-            "pixabay": ("pixabay.com", "cdn.pixabay.com"),
-            "pexels": ("images.pexels.com",),
-            "wikimedia": ("upload.wikimedia.org",),
-            # Openverse agrega hosts de terceiros; só aceitamos domínios conhecidos.
-            "openverse": (
-                "upload.wikimedia.org",
-                "images.unsplash.com",
-                "live.staticflickr.com",
-                "images.pexels.com",
-                "cdn.pixabay.com",
-            ),
-        }
-        allowed_hosts = hosts_por_provedor.get(provider_name)
-        if not allowed_hosts:
-            raise RuntimeError(f"Provedor de capa sem allowlist de download: {provider_name or 'vazio'}.")
-        downloaded = baixar_imagem_em_memoria(
-            str(cover["sourceImageUrl"]),
-            hosts_permitidos=allowed_hosts,
-        )
-        cover_image_data_base64, verified_file = preparar_imagem_webp_base64(downloaded.conteudo)
+        cover_image_data_base64 = cover.get("image_data_base64")
+        verified_file = cover.get("verifiedFile")
+        visual_validation = cover.get("visualValidation")
+        if not (
+            isinstance(cover_image_data_base64, str)
+            and len(cover_image_data_base64) >= 100
+            and isinstance(verified_file, dict)
+            and isinstance(visual_validation, dict)
+            and visual_validation.get("match") is True
+            and isinstance(visual_validation.get("confidence"), (int, float))
+            and not isinstance(visual_validation.get("confidence"), bool)
+            and visual_validation["confidence"] >= 0.8
+            and visual_validation.get("composition_ok") is True
+            and visual_validation.get("contains_people") is False
+            and visual_validation.get("contains_text_or_logo") is False
+        ):
+            # CHOCOLICIA_COVER_JSON é uma alternativa de configuração, não um bypass
+            # de validação: baixa, analisa os pixels e só prepara o arquivo se aprovado.
+            hosts_por_provedor = {
+                "pixabay": ("pixabay.com", "cdn.pixabay.com"),
+                "pexels": ("images.pexels.com",),
+                "wikimedia": ("upload.wikimedia.org",),
+            }
+            if provider_name not in {"pixabay", "pexels", "wikimedia", "openverse"}:
+                raise RuntimeError(f"Provedor de capa não permitido: {provider_name or 'vazio'}.")
+            allowed_hosts = hosts_por_provedor.get(provider_name)
+            downloaded = baixar_imagem_em_memoria(
+                str(cover["sourceImageUrl"]),
+                hosts_permitidos=allowed_hosts,
+            )
+            ingredientes_visuais = [
+                str(item.get("name", "")).strip()
+                for section in generated.get("ingredients", [])
+                if isinstance(section, dict)
+                for item in section.get("items", [])
+                if isinstance(item, dict) and item.get("name")
+            ]
+            briefing_visual = (
+                f"{generated.get('title', args.tema)}. "
+                f"Categoria: {args.subcategoria or 'confeitaria'}. "
+                f"Ingredientes principais: {', '.join(ingredientes_visuais[:8])}."
+            )
+            aprovada, visual_validation = verificar_correspondencia_visual(
+                downloaded.conteudo, downloaded.mime, briefing_visual
+            )
+            if not aprovada or visual_validation.get("unavailable"):
+                raise RuntimeError(
+                    "Capa manual recusada: a validação visual efetiva não confirmou correspondência com a receita."
+                )
+            cover_image_data_base64, verified_file = preparar_imagem_webp_base64(downloaded.conteudo)
+            cover["visualValidation"] = visual_validation
         cover["verifiedFile"] = verified_file
         provedor_atual = resposta.get("provedor")
         modelo_atual = resposta.get("modelo")
