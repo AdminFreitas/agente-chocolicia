@@ -164,6 +164,20 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(sent["topicSlug"], "preparo")
         self.assertEqual(result["site"]["id"], "tip-1")
 
+    def test_api_de_dicas_precisa_confirmar_http_201_na_criacao(self):
+        with patch.dict(os.environ, {
+            "SITE_BASE_URL": "https://preview.example.com",
+            "SITE_TOKEN_DRAFT": "integration-token",
+            "AGENT_PHASE": "1",
+        }, clear=False):
+            with patch.object(gerar_dica, "ClienteSite") as cliente_cls:
+                cliente_cls.return_value.criar_dica.return_value = SimpleNamespace(
+                    situacao="criado", http_status=200, id="tip-replayed",
+                    slug="dica-repetida", status="published",
+                )
+                result = gerar_dica.gerar_dica("preparo", target="preview", publish=True)
+        self.assertEqual(result["site"]["http_status"], 200)
+
     def test_publicacao_automatica_sem_revisor_ou_segunda_chamada(self):
         with patch.object(gerar_dica, "ClienteSite") as cliente_cls:
             cliente_cls.return_value.criar_dica.return_value = SimpleNamespace(
