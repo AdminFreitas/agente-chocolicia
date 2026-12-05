@@ -40,9 +40,9 @@ def _json_da_resposta(texto: str) -> dict:
 
 
 def _listar_receitas_recentes(base_url: str) -> list[dict]:
-    """Consulta a vitrine pública para evitar pautas repetidas; falha de leitura não interrompe o agente."""
+    """Consulta o histórico público; sem histórico verificável, bloqueia a publicação para evitar duplicação."""
     if not base_url:
-        return []
+        raise RuntimeError("SITE_BASE_URL não configurada para consultar o histórico de receitas.")
     try:
         response = httpx.get(
             base_url.rstrip("/") + "/api/recipes?limit=24",
@@ -63,12 +63,10 @@ def _listar_receitas_recentes(base_url: str) -> list[dict]:
             if isinstance(item, dict) and (item.get("title") or item.get("slug"))
         ]
     except Exception as exc:
-        logger.warning(
-            "Não foi possível consultar receitas publicadas para evitar repetição (%s). "
-            "A escolha automática continuará.",
-            type(exc).__name__,
-        )
-        return []
+        raise RuntimeError(
+            "Não foi possível consultar o histórico de receitas em Production; publicação bloqueada "
+            f"({type(exc).__name__})."
+        ) from exc
 
 
 def _selecionar_pauta(args: argparse.Namespace, base_url: str) -> tuple[str, str]:
