@@ -501,10 +501,11 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     # O histórico é obrigatório também em execuções manuais: escolher uma categoria
     # explicitamente não autoriza reciclar uma pauta já publicada.
     recentes=_listar_dicas_recentes(base_url_historico, limite=30)
-    titulos_recentes=[item["title"] for item in recentes if item.get("title")]
+    recentes_com_titulo=[item for item in recentes if item.get("title")]
+    titulos_recentes=[item["title"] for item in recentes_com_titulo]
     historico_textual=[
         " ".join((item.get("title", ""), item.get("excerpt", ""), item.get("content", "")[:1200]))
-        for item in recentes
+        for item in recentes_com_titulo
     ]
     topicos_recentes=[item["topic_slug"] for item in recentes]
     pautas_recentes=[item.get("angle", "") for item in recentes if item.get("angle")]
