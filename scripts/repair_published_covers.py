@@ -104,11 +104,12 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
             meta = recipe.get("generationMeta") or recipe.get("generation_meta") or {}
             cover = meta.get("cover") if isinstance(meta, dict) else None
             if not isinstance(cover, dict):
-                raise RuntimeError("proveniencia_da_capa_ausente")
+                cover = {}
             storage = cover.get("storage") if isinstance(cover.get("storage"), dict) else {}
             receipt = cover.get("verifiedFile") if isinstance(cover.get("verifiedFile"), dict) else {}
             sha = str(receipt.get("sha256") or storage.get("sha256") or "")
-            source_url = str(cover.get("sourceImageUrl") or "")
+            listed = next((item for item in items if isinstance(item, dict) and str(item.get("slug") or "") == slug), {})
+            source_url = str(cover.get("sourceImageUrl") or listed.get("coverImageUrl") or listed.get("cover_image_url") or "")
             provider = str(cover.get("provider") or "")
             provider_id = str(cover.get("providerImageId") or "")
             if not source_url:
@@ -186,8 +187,15 @@ def _repair_recipe(
     ))
     after_recipe = after_detail.get("recipe") if isinstance(after_detail.get("recipe"), dict) else after_detail
     saved_url = str(after_recipe.get("coverImageUrl") or after_recipe.get("cover_image_url") or "")
-    if not saved_url or saved_url != result.cover["sourceImageUrl"] or saved_url == old_url:
-        raise RuntimeError(f"A API não confirmou uma URL nova para a capa da receita {slug}.")
+    saved_meta = after_recipe.get("generationMeta") or after_recipe.get("generation_meta") or {}
+    saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
+    saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
+    saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
+    if (
+        not saved_url or saved_url != result.cover["sourceImageUrl"] or saved_url == old_url
+        or saved_hash != meta["sha256"]
+    ):
+        raise RuntimeError(f"A API não confirmou URL e SHA-256 novos para a capa da receita {slug}.")
     used.registrar(
         result.cover["sourceImageUrl"], meta["sha256"],
         result.cover["provider"], meta.get("provider_image_id", ""),
@@ -284,8 +292,20 @@ def _repair_tips(
                 saved = candidate
                 break
         saved_url = str((saved or {}).get("coverImageUrl") or (saved or {}).get("cover_image_url") or "")
-        if not saved or saved_url != cover["url"]:
-            raise RuntimeError(f"A API não confirmou a nova URL de capa da dica {slug}.")
+        saved_meta = (saved or {}).get("generationMeta") or (saved or {}).get("generation_meta") or {}
+        saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
+        saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
+        saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
+        provenance_ok = (
+            isinstance(saved_cover, dict)
+            and bool(saved_cover.get("provider"))
+            and bool(saved_cover.get("sourcePageUrl"))
+            and bool(saved_cover.get("license"))
+            and bool(saved_cover.get("author"))
+            and bool(saved_cover.get("attributionText"))
+        )
+        if not saved or saved_url != cover["url"] or saved_hash != cover["provenance"]["verifiedFile"]["sha256"] or not provenance_ok:
+            raise RuntimeError(f"A API não confirmou URL, SHA-256 e proveniência da capa da dica {slug}.")
         recent_image_urls.append(cover["url"])
         recent_image_hashes.add(cover["provenance"]["verifiedFile"]["sha256"])
         log.info("Capa corrigida e confirmada: dica %s -> %s", slug, response.status_code)
