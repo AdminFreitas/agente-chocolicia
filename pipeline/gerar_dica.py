@@ -90,9 +90,15 @@ def escolher_topico(assunto: str | None, rng: random.Random | None = None, topic
         if assunto not in TOPICOS:
             raise DicaInvalida(f"Assunto desconhecido '{assunto}'. Válidos: {', '.join(TOPICOS)}.")
         return assunto
-    bloqueados = {item for item in (topicos_recentes or [])[:3] if item in TOPICOS}
+    historico = [item for item in (topicos_recentes or [])[:30] if item in TOPICOS]
+    bloqueados = set(historico[:3])
     disponiveis = [item for item in TOPICOS if item not in bloqueados] or list(TOPICOS)
-    return (rng or random).choice(disponiveis)
+    # Entre categorias que não apareceram nas três últimas publicações,
+    # priorizar as menos usadas no histórico de 30 para manter rotação editorial.
+    frequencia = {item: historico.count(item) for item in disponiveis}
+    menor_uso = min(frequencia.values(), default=0)
+    equilibrados = [item for item in disponiveis if frequencia[item] == menor_uso]
+    return (rng or random).choice(equilibrados or disponiveis)
 
 
 def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None) -> str:
