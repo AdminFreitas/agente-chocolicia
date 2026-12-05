@@ -1,0 +1,22 @@
+from datetime import datetime, timezone
+
+from scripts.ja_publicado_hoje import publicado_hoje
+
+AGORA = datetime(2026, 12, 5, 11, 5, tzinfo=timezone.utc)  # 08:05 em Brasília
+
+
+def test_receita_publicada_hoje():
+    assert publicado_hoje({"items": [{"publishedAt": "2026-12-05T10:00:00.000Z"}]}, AGORA)
+
+
+def test_dica_vem_aninhada_em_tip():
+    assert publicado_hoje({"items": [{"tip": {"publishedAt": "2026-12-05T10:00:00.000Z"}}]}, AGORA)
+
+
+def test_data_e_comparada_no_fuso_de_brasilia():
+    # 00:07 UTC do dia 5 ainda é dia 4 em Brasília.
+    assert not publicado_hoje({"items": [{"publishedAt": "2026-12-05T00:07:17.000Z"}]}, AGORA)
+
+
+def test_sem_publicacoes():
+    assert not publicado_hoje({"items": []}, AGORA)

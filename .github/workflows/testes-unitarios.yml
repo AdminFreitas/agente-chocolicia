@@ -45,4 +45,5 @@ jobs:
             tests/test_hardening.py \
             tests/test_provider_order.py \
             tests/test_recipe_blob_cover.py \
-            tests/test_autonomous_recipe_topic.py
+            tests/test_autonomous_recipe_topic.py \
+            tests/test_ja_publicado_hoje.py

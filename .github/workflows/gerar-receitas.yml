@@ -1,5 +1,7 @@
 name: Gerar receita (Agente Chocolícia)
 
+# O disparo no horário vem do Vercel Cron do site (workflow_dispatch com origem=agendador).
+# O schedule abaixo é reserva: o GitHub pode atrasá-lo em várias horas.
 # Publicação automática diária às 08:05, horário de Brasília (fora do início da hora).
 on:
   schedule:
@@ -7,6 +9,13 @@ on:
       timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
+      origem:
+        description: "agendador pula a execução se já houve publicação hoje"
+        type: choice
+        options:
+          - manual
+          - agendador
+        default: manual
       tema:
         description: "Deixe automatico para o agente escolher uma pauta inédita"
         type: string
@@ -62,18 +71,26 @@ jobs:
             echo "- Início (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verificar se já houve publicação hoje
+        id: hoje
+        if: github.event_name == 'schedule' || inputs.origem == 'agendador'
+        run: python3 scripts/ja_publicado_hoje.py receita
+
       - name: Setup Python
+        if: steps.hoje.outputs.pular != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
 
       - name: Instalar dependências
+        if: steps.hoje.outputs.pular != 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Gerar e publicar receita em Production
+        if: steps.hoje.outputs.pular != 'true'
         run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish
 
       - name: Registrar conclusão da execução
