@@ -8,7 +8,7 @@ Não existe revisão humana, aprovação manual, pergunta ao usuário ou disparo
 
 ## Receitas
 
-O ponto de entrada utilizado pelo workflow agendado é `rodar_conteudo.py`. A execução diária chama o agente com `--tema automatico --send --publish`; o agente escolhe tema e subcategoria a partir da taxonomia compatível com a API do site, consulta as receitas publicadas recentemente para evitar repetição, gera o conteúdo e envia para `POST /api/recipes`.
+O ponto de entrada utilizado pelo workflow agendado é `rodar_conteudo.py`, executado com `--tipo receita --tema automatico --send --publish`. O script escolhe tema e subcategoria a partir da taxonomia, consulta receitas recentes e gera o texto diretamente por `services.llm_service`, usando o prompt `PROMPT_BASE`/`prompt_for` de `integration/content.py`. Não chama `agente_receitas/agents/pesquisador.py`, nem os agentes planejador, analista, editor, revisor ou SEO do pipeline alternativo. Depois da geração, busca/valida a capa e envia para `POST /api/recipes`.
 
 A API autentica com Bearer igual a `RECIPES_AGENT_TOKEN` no site. O handler autenticado publica diretamente em Production, define `status=published` e `publishedAt`, valida o contrato e a chave de idempotência, armazena a capa no Vercel Blob e persiste a receita.
 
@@ -27,7 +27,7 @@ O workflow busca automaticamente imagens stock nos provedores configurados. A ca
 
 ## Dicas
 
-O ponto de entrada é `python -m pipeline.gerar_dica`. O workflow agendado chama `--assunto automatico --target producao --publish`. O próprio agente escolhe um dos tópicos ativos, gera a dica, valida o conteúdo e a imagem e envia para `POST /api/tips`.
+O ponto de entrada é `python -m pipeline.gerar_dica`. O workflow chama `--assunto automatico --target producao --publish`. O pipeline escolhe um tópico/ângulo, gera o texto por `services.llm_service`, constrói consultas de capa com `build_tip_image_queries`, valida o conteúdo e a imagem e envia para `POST /api/tips`. Embora o workflow possa definir variáveis Tavily, esse caminho de execução não chama o mecanismo Tavily; a presença da variável não comprova pesquisa externa.
 
 O site autentica por Bearer com `TIPS_AGENT_TOKEN` ou o token compartilhado `RECIPES_AGENT_TOKEN`. Para publicação automática, o agente envia `status=published`, `generationMeta.editorial.automated_validation=passed` e `publication_mode=automatic`. A API então define `reviewStatus=approved` como estado técnico automático de compatibilidade e grava `publishedAt`; não existe aprovação humana.
 
