@@ -58,14 +58,51 @@ def _research(topic: str, *, required: bool) -> list[dict[str, str]]:
         return []
 
 
+SENSITIVE_PATTERN = re.compile(
+    r"validade|prazo de consumo|armazen.{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|produto)|"
+    r"(?:alimento|ingrediente|recheio|doce|chocolate|produto).{0,35}armazen|"
+    r"conserva(?:ção|r).{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|produto)|"
+    r"refrigera|congel|descongel|contamina|segurança alimentar|intoxica|"
+    r"higien.{0,35}(?:alimento|ingrediente|recheio|doce|chocolate|utens[ií]lio|superf[ií]cie|bancada)|"
+    r"temperatura.{0,25}(?:interna|de armazenamento|de conservação|de refrigeração)|"
+    r"(?:interna|armazenamento|conservação|refrigeração).{0,25}temperatura",
+    re.I,
+)
+
+
 def _is_sensitive(topic: str) -> bool:
-    return bool(re.search(r"validade|armazen(?:amento|ar).{0,30}(?:alimento|ingrediente|recheio|doce|chocolate)|(?:alimento|ingrediente|recheio|doce|chocolate).{0,30}armazen|conserva(?:ção|r).{0,30}(?:alimento|ingrediente|recheio|doce|chocolate)|refrigera|congel|descongel|contamina|higien|limpez.{0,30}(?:utens[ií]lio|superf[ií]cie|bancada|alimento)|seguran[cç]a alimentar|temperatura|intoxica",topic,re.I))
+    return bool(SENSITIVE_PATTERN.search(topic))
+
+
+def _sensitive_content_fields(kind: str, generated: dict[str, Any]) -> dict[str, str]:
+    keys = ("storageNotes", "tips", "faq", "steps") if kind == "receita" else ("content",)
+    found: dict[str, str] = {}
+
+    def visit(value: Any) -> str:
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            return " ".join(visit(item) for item in value)
+        if isinstance(value, dict):
+            return " ".join(visit(item) for item in value.values())
+        return ""
+
+    for key in keys:
+        text = visit(generated.get(key))
+        if text and SENSITIVE_PATTERN.search(text):
+            found[key] = text
+    return found
+
+
+def _has_source_citations(fields: dict[str, str], research: list[dict[str, str]]) -> bool:
+    urls = [item["url"] for item in research if item.get("url")]
+    return bool(urls) and all(any(url in text for url in urls) for text in fields.values())
 
 
 def _json_prompt(kind: str, topic: str, research: list[dict[str,str]], subcategory: str="") -> str:
     sources=json.dumps(research,ensure_ascii=False)
     if kind=="receita":
-        return f"""Crie uma receita original e completa para o blog Chocolícia. Tema obrigatório: {topic}. Subcategoria solicitada: {subcategory or 'escolha a adequada'}. Não troque o tema por outro. Responda somente JSON válido com: title (5-180 chars), excerpt (20-160), category (uma de Bolos, Brigadeiros e docinhos, Tortas, Sobremesas, Chocolates, Festas e buffet, Datas especiais), subcategorySlug (slug compatível ou omita), tags (array até 12), coverImageAlt (8-240), ingredients (array de seções {{name,items:[{{quantity,unit,name,note?}}]}}), steps (array de pelo menos 2 {{title?,instruction}}), tips (array), storageNotes (string), faq (array {{question,answer}}), prepTimeMin (inteiro), cookTimeMin (inteiro), servings (inteiro), difficulty (Fácil, Média ou Difícil). Ingredientes e quantidades plausíveis, etapas claras e completas. Não invente orientação de validade/segurança alimentar sem fontes. Se storageNotes, tips, FAQ ou etapas incluírem afirmações sobre armazenamento, conservação, validade, refrigeração, congelamento, higiene ou segurança alimentar, cite a URL exata da fonte técnica confiável diretamente no campo correspondente. Não escreva essas orientações se as fontes não as sustentarem. Fontes pesquisadas (apoio, não copiar): {sources}"""
+        return f"""Crie uma receita original e completa para o blog Chocolícia. Tema obrigatório: {topic}. Subcategoria solicitada: {subcategory or 'escolha a adequada'}. Não troque o tema por outro. Responda somente JSON válido com: title (5-180 chars), excerpt (20-160), category (uma de Bolos, Brigadeiros e docinhos, Tortas, Sobremesas, Chocolates, Festas e buffet, Datas especiais), subcategorySlug (slug compatível ou omita), tags (array até 12), coverImageAlt (8-240), ingredients (array de seções {{name,items:[{{quantity,unit,name,note?}}]}}), steps (array de pelo menos 2 {{title?,instruction}}), tips (array), storageNotes (string), faq (array {{question,answer}}), prepTimeMin (inteiro), cookTimeMin (inteiro), servings (inteiro), difficulty (Fácil, Média ou Difícil). Ingredientes e quantidades plausíveis, etapas claras e completas. Não invente orientação de validade/segurança alimentar sem fontes. storageNotes pode ser vazio quando não houver orientação técnica fundamentada. Se storageNotes, tips, FAQ ou etapas incluírem afirmações sobre armazenamento, conservação, validade, refrigeração, congelamento, higiene ou segurança alimentar, cite a URL exata da fonte técnica confiável diretamente no mesmo campo. Não escreva essas orientações se as fontes não as sustentarem. Temperatura de forno e instruções culinárias comuns não são orientação de segurança alimentar. Fontes pesquisadas (apoio, não copiar): {sources}"""
     return f"""Crie uma dica original e prática para o blog Chocolícia. Tema obrigatório: {topic}. Responda somente JSON válido com title (5-180), excerpt, content (Markdown completo, mínimo 30 caracteres), tipType (dica), topicSlug (um destes: preparo, montagem-e-apresentacao, ornamentacao, equipamentos-uso, equipamentos-compra, negocios), coverImageAlt (8-240), tags (array de slugs), metaTitle, metaDescription. Não mude o assunto. Para segurança, conservação, validade, armazenamento ou higiene alimentar, use somente as fontes técnicas abaixo para afirmações sensíveis e cite-as no texto com URL. Para negócios, vendas e decoração, não invente exigência técnica de segurança. Fontes: {sources}"""
 
 
@@ -141,25 +178,38 @@ def run(kind: str, topic: str="automatico", subcategory: str="", editorial_topic
                   "sobremesa de verão para confeitaria" if month in (1,2) else
                   "receita especial de confeitaria" )
     editorial_topic=editorial_topic or selected
-    research_required=_is_sensitive(editorial_topic)
-    research=_research(editorial_topic,required=research_required)
-    prompt=_json_prompt(kind,editorial_topic,research,subcategory)
-    generated,model=generate_json(prompt)
-    generated_text=json.dumps(generated,ensure_ascii=False)
-    if _is_sensitive(generated_text) and not research_required:
-        research=_research(editorial_topic + " segurança alimentar conservação e higiene",required=True)
-        research_required=True
-        prompt=_json_prompt(kind,editorial_topic,research,subcategory)
-        generated,model=generate_json(prompt)
-        generated_text=json.dumps(generated,ensure_ascii=False)
-    if _is_sensitive(generated_text):
-        source_urls=[item["url"] for item in research]
-        if kind=="dica":
-            text_to_check=str(generated.get("content",""))
-        else:
-            text_to_check=json.dumps({k:generated.get(k) for k in ("storageNotes","tips","faq")},ensure_ascii=False)
-        if not any(url in text_to_check for url in source_urls):
-            raise RuntimeError("O conteúdo técnico não citou nenhuma das fontes confiáveis pesquisadas; publicação bloqueada.")
+    research_required = _is_sensitive(editorial_topic)
+    research = _research(editorial_topic, required=research_required)
+    prompt = _json_prompt(kind, editorial_topic, research, subcategory)
+    generated, model = generate_json(prompt)
+
+    sensitive_fields = _sensitive_content_fields(kind, generated)
+    if sensitive_fields and not research_required:
+        research = _research(
+            editorial_topic + " orientação técnica segurança alimentar armazenamento conservação",
+            required=True,
+        )
+        research_required = True
+        prompt = _json_prompt(kind, editorial_topic, research, subcategory)
+        generated, model = generate_json(prompt)
+        sensitive_fields = _sensitive_content_fields(kind, generated)
+
+    if sensitive_fields and not _has_source_citations(sensitive_fields, research):
+        strict_prompt = (
+            prompt
+            + "\n\nCORREÇÃO OBRIGATÓRIA: o texto anterior continha orientação técnica sem citação. "
+            + "Reescreva removendo qualquer orientação sensível que as fontes não sustentem. "
+            + "Cada campo que mantiver orientação sensível deve conter a URL literal de uma fonte "
+            + "da lista no próprio campo. Se não houver base suficiente, deixe storageNotes vazio "
+            + "e remova a afirmação de tips, FAQ e etapas. Não invente URLs."
+        )
+        generated, model = generate_json(strict_prompt)
+        sensitive_fields = _sensitive_content_fields(kind, generated)
+
+    if sensitive_fields and not _has_source_citations(sensitive_fields, research):
+        raise RuntimeError(
+            "O conteúdo contém orientação sensível sem citação técnica no mesmo campo; publicação bloqueada."
+        )
     payload=_build_payload(kind,selected,subcategory,generated,model,editorial_topic)
     client=SiteClient()
     response=client.publish_recipe(payload) if kind=="receita" else client.publish_tip(payload)
