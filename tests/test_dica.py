@@ -546,14 +546,16 @@ class DicaFlowTests(unittest.TestCase):
             for i, angle in enumerate(gerar_dica.TOPICOS["montagem-e-apresentacao"][1])
         )
         with patch.object(gerar_dica, "_listar_dicas_recentes", return_value=historico):
-            with patch.object(gerar_dica, "ClienteSite") as cliente:
-                with self.assertRaisesRegex(
-                    gerar_dica.DicaInvalida,
-                    "Não há pauta inédita disponível na categoria montagem-e-apresentacao",
-                ):
-                    gerar_dica.gerar_dica("preparo", dry_run=True)
-            cliente.assert_not_called()
-            self.llm_mock.assert_not_called()
+            # Torna determinístico o desempate entre categorias igualmente pouco usadas.
+            with patch.object(gerar_dica.random, "choice", side_effect=lambda opcoes: opcoes[0]):
+                with patch.object(gerar_dica, "ClienteSite") as cliente:
+                    with self.assertRaisesRegex(
+                        gerar_dica.DicaInvalida,
+                        "Não há pauta inédita disponível na categoria montagem-e-apresentacao",
+                    ):
+                        gerar_dica.gerar_dica("preparo", dry_run=True)
+                cliente.assert_not_called()
+                self.llm_mock.assert_not_called()
 
 
 if __name__ == "__main__":
