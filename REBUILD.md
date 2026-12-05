@@ -14,7 +14,7 @@ A reconstrução está isolada em `rebuild/clean-agent-core` e no PR #41. A `mai
 
 - `chocolicia_agent/llm.py`: geração JSON com Gemini → Groq → OpenRouter, reparo de JSON malformado e fallback em falhas/rate limits.
 - `chocolicia_agent/images.py`: busca em Pixabay/Pexels, consultas derivadas do título, download HTTPS com verificação de host/IP e redirecionamentos, conversão WebP, hash SHA-256 e validação visual por IA. Dicas não usam o corpo do texto para definir a busca da capa.
-- `chocolicia_agent/pipeline.py`: pipelines independentes de receita e dica, pesquisa técnica somente quando o tema ou conteúdo contém afirmações sensíveis, exigência de fontes confiáveis e citação no conteúdo técnico.
+- `chocolicia_agent/pipeline.py`: pipelines independentes de receita e dica, pautas sazonais por categoria, tema editorial separado do slug da categoria, pesquisa técnica somente quando o tema ou conteúdo contém afirmações sensíveis, exigência de fontes confiáveis e citação no conteúdo técnico.
 - `chocolicia_agent/contracts.py`: validação local dos campos, taxonomia, licença, autoria, WebP, hash, validação visual e publicação automática.
 - `chocolicia_agent/site_client.py`: publicação autenticada e confirmação explícita de idempotência.
 - `rodar_novo_agente.py`: entrada única utilizada pelos dois workflows.
@@ -22,7 +22,7 @@ A reconstrução está isolada em `rebuild/clean-agent-core` e no PR #41. A `mai
 
 ## Testes
 
-Última execução offline no GitHub Actions: **16 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads e respostas HTTP 201/200 idempotente. Os testes não acessaram o site Production nem o Neon.
+Última execução offline no GitHub Actions: **17 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads, detecção específica de temas sensíveis e respostas HTTP 201/200 idempotente. Os testes não acessaram o site Production nem o Neon.
 
 O workflow de teste foi temporário e removido após a execução. A branch mantém exatamente os dois workflows de produção.
 
