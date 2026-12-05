@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 import time
+import unicodedata
 from urllib.parse import urlparse
 from pathlib import Path
 from typing import Any
@@ -95,6 +96,11 @@ KNOWN_BAD_TIP_HASHES = {
     "termometro-culinario-no-chocolate-uso-correto-e-leitura-precisa": "c113ee523b0767c13a5ec6c2252742eca85d02bd11cfb7046ca7e97a8d7c4f21",
     "uso-da-derretedeira-de-chocolate-para-evitar-desperdicio": "c113ee523b0767c13a5ec6c2252742eca85d02bd11cfb7046ca7e97a8d7c4f21",
 }
+def _is_thermometer_temperagem_tip(title: str) -> bool:
+    normalized = unicodedata.normalize("NFKD", title.casefold()).encode("ascii", "ignore").decode("ascii")
+    return "termometro" in normalized and "temperagem" in normalized
+
+
 TIP_VISUAL_BRIEFS = {
     "termometro-culinario-no-chocolate-uso-correto-e-leitura-precisa": (
         "Fotografia horizontal de um termômetro culinário digital de espeto ou infravermelho "
@@ -401,6 +407,8 @@ def _repair_tips(
         raise ValueError("tips_agent_history_contract_invalid")
 
     by_slug = {}
+    target_slugs = set(TIPS_TO_REPAIR)
+    thermometer_temperagem_slugs: set[str] = set()
     # A rota pública remove generationMeta deliberadamente. A rota privada do
     # agente devolve somente o mínimo necessário: URL, SHA-256 e conteúdo editorial.
     for row in rows:
@@ -420,35 +428,52 @@ def _repair_tips(
                 f"Não foi possível confirmar o SHA-256 da capa existente da dica {tip.get('slug') or 'sem-slug'}."
             )
         slug = str(tip.get("slug") or "")
-        if slug in TIPS_TO_REPAIR:
+        title = str(tip.get("title") or "")
+        if slug in TIPS_TO_REPAIR or _is_thermometer_temperagem_tip(title):
             by_slug[slug] = {
-                "title": str(tip.get("title") or ""),
+                "title": title,
                 "topic": str(tip.get("topicSlug") or tip.get("topic_slug") or "equipamentos-uso"),
                 "content": str(tip.get("content") or ""),
                 "excerpt": str(tip.get("excerpt") or ""),
                 "old_url": image_url,
                 "old_sha": image_sha,
             }
+            if _is_thermometer_temperagem_tip(title):
+                target_slugs.add(slug)
+                thermometer_temperagem_slugs.add(slug)
 
     missing = sorted(slug for slug in TIPS_TO_REPAIR if slug not in by_slug or not by_slug[slug]["title"])
     if missing:
         raise RuntimeError("Dicas obrigatórias ausentes ou sem título: " + ", ".join(missing))
+    if not thermometer_temperagem_slugs:
+        raise RuntimeError("Dica obrigatória de termômetro na temperagem não encontrada no histórico privado.")
 
-    for slug in sorted(TIPS_TO_REPAIR):
+    for slug in sorted(target_slugs):
         item = by_slug[slug]
         known_bad_sha = KNOWN_BAD_TIP_HASHES.get(slug, "")
-        if item["old_sha"] and known_bad_sha and item["old_sha"] != known_bad_sha:
-            log.info("Capa da dica já substituída e persistida; ignorando: %s", slug)
+        if _blob_url(item["old_url"]) and item["old_sha"] and (
+            not known_bad_sha or item["old_sha"] != known_bad_sha
+        ):
+            log.info("Capa da dica já está no Blob e tem hash persistido; ignorando: %s", slug)
             continue
 
         contexto = TIP_VISUAL_BRIEFS.get(slug) or (
             f"Título: {item['title']}. Resumo: {item['excerpt']}. "
             f"Categoria: {item['topic']}. Conteúdo de apoio: {item['content'][:1000]}"
         )
+        if slug not in TIP_VISUAL_BRIEFS and _is_thermometer_temperagem_tip(item["title"]):
+            contexto = (
+                "Fotografia horizontal de termômetro culinário digital medindo chocolate "
+                "derretido durante a temperagem. O visor ou a haste de medição precisa estar "
+                "nítido e ser o assunto principal. Não usar foto genérica de barras, bombons "
+                "ou sobremesas sem o termômetro."
+            )
         cover = _cover_image_data(
             item["title"], item["topic"], recent_image_urls,
             sorted(recent_image_hashes), contexto,
         )
+        if not cover.get("image_data_base64"):
+            raise RuntimeError(f"A capa validada da dica {slug} não trouxe os bytes WebP aprovados.")
         generation_meta = {
             "cover": cover["provenance"],
             "coverCorrection": {
@@ -464,18 +489,21 @@ def _repair_tips(
                 "coverImageUrl": cover["url"],
                 "coverImageAlt": cover["alt"],
                 "generationMeta": generation_meta,
+                "coverImageDataBase64": cover["image_data_base64"],
             },
         )
         response_data = _json(response)
+        blob_url = str(response_data.get("coverImageUrl") or "")
+        blob_hash = str(response_data.get("coverImageSha256") or "").strip().lower()
         if (
-            cover["url"] == item["old_url"]
+            not _blob_url(blob_url)
+            or blob_url == item["old_url"]
             or cover["provenance"]["verifiedFile"]["sha256"] in recent_image_hashes
-            or str(response_data.get("coverImageUrl") or "") != cover["url"]
+            or len(blob_hash) != 64
+            or not all(char in "0123456789abcdef" for char in blob_hash)
         ):
-            raise RuntimeError(f"A capa da dica {slug} não é nova ou reutiliza hash anterior.")
+            raise RuntimeError(f"A API não confirmou uma nova capa no Vercel Blob para a dica {slug}.")
 
-        # A rota privada retorna o hash persistido em generationMeta sem expor
-        # os metadados editoriais completos na API pública.
         refreshed = _json(client.get(history_url, headers=headers)).get("items", [])
         saved = next(
             (
@@ -486,13 +514,12 @@ def _repair_tips(
         )
         saved_url = str((saved or {}).get("coverImageUrl") or "")
         saved_hash = str((saved or {}).get("coverImageSha256") or "").strip().lower()
-        expected_hash = str(cover["provenance"]["verifiedFile"]["sha256"]).lower()
-        if not saved or saved_url != cover["url"] or saved_hash != expected_hash:
+        if not saved or saved_url != blob_url or saved_hash != blob_hash or not _blob_url(saved_url):
             raise RuntimeError(
-                f"A API não confirmou URL e SHA-256 no histórico privado da dica {slug}."
+                f"A API não confirmou URL Blob e SHA-256 persistidos no histórico privado da dica {slug}."
             )
-        recent_image_urls.append(cover["url"])
-        recent_image_hashes.add(expected_hash)
+        recent_image_urls.append(blob_url)
+        recent_image_hashes.add(blob_hash)
         log.info("Capa corrigida e confirmada: dica %s -> %s (SHA-256: %s)", slug, response.status_code, saved_hash)
 
 
