@@ -246,6 +246,7 @@ def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], st
     queries = tip_queries(title) if kind == "dica" else recipe_queries(title)
     providers = [("pixabay", _search_pixabay), ("pexels", _search_pexels)]
     failures=[]
+    visual_checks=0
     for query in queries:
         for provider_name, search in providers:
             try:
@@ -253,7 +254,9 @@ def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], st
             except Exception as exc:
                 failures.append(f"{provider_name}:{type(exc).__name__}")
                 continue
-            for candidate in candidates:
+            for candidate in candidates[:4]:
+                if visual_checks >= 8:
+                    break
                 if int(candidate.get("width") or 0)<1280 or int(candidate.get("height") or 0)<=0 or int(candidate["width"])<int(candidate["height"]):
                     continue
                 image_url=candidate.get("image_url") or ""
@@ -263,6 +266,7 @@ def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], st
                     _public_https(image_url,hosts); _public_https(candidate.get("page_url",""),page_hosts)
                     raw=_download(image_url,hosts)
                     webp,verified=_to_webp(raw)
+                    visual_checks += 1
                     vision=_vision(webp,"image/webp",title)
                     accepted=(vision.get("match") is True and float(vision.get("confidence",0))>=0.8
                         and vision.get("composition_ok") is True and vision.get("contains_people") is False
@@ -275,4 +279,8 @@ def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], st
                 except Exception as exc:
                     failures.append(f"{provider_name}:{type(exc).__name__}")
                     continue
-    raise ImagePipelineError("Nenhuma imagem passou por origem, formato, dimensões e validação visual. "+", ".join(failures[-8:]))
+                if visual_checks >= 8:
+                    break
+        if visual_checks >= 8:
+            break
+    raise ImagePipelineError("Nenhuma imagem passou por origem, formato, dimensões e validação visual após até 8 verificações. "+", ".join(failures[-8:]))
