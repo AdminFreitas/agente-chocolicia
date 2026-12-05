@@ -78,7 +78,7 @@ def _json(response: httpx.Response) -> dict[str, Any]:
 
 def _register_existing_recipe_images(client: httpx.Client, token: str, used: ImagensUsadasMemoria) -> list[str]:
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-    body = _json(client.get(f"{BASE_URL}/api/recipes?limit=50", headers=headers))
+    body = _json(client.get(f"{BASE_URL}/api/recipes?limit=24", headers=headers))
     items = body.get("items", [])
     if not isinstance(items, list):
         raise ValueError("recipes_list_contract_invalid")
