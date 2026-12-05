@@ -391,7 +391,7 @@ class ClienteSite:
         # A API /api/tips usa um bearer token único para rascunhos e publicação.
         token = self._tokens["draft"] or self._tokens["publish"]
         if not token:
-            raise EscopoLocalInsuficiente("falta o token de integração do site (TIPS_AGENT_TOKEN)")
+            raise EscopoLocalInsuficiente("falta RECIPES_AGENT_TOKEN ou TIPS_AGENT_TOKEN nos Secrets do GitHub Actions")
         if self.dry_run:
             return RespostaCriacao(
                 "dry_run", payload=payload,
@@ -412,6 +412,13 @@ class ClienteSite:
         if dica.get("status") != status:
             raise ErroSite(f"API não confirmou status {status}", http_status=resp.status_code, request_id=ids[-1])
         replay = bool(dados.get("idempotent")) if isinstance(dados, dict) else False
+        esperado = 200 if replay else 201
+        if resp.status_code != esperado:
+            raise ErroSite(
+                f"API de dicas retornou HTTP {resp.status_code}; esperado {esperado}.",
+                http_status=resp.status_code,
+                request_id=ids[-1],
+            )
         return RespostaCriacao(
             "repetido" if replay else "criado", resp.status_code,
             str(dica["id"]), dica["slug"], dica["status"], None, ids, len(ids),
