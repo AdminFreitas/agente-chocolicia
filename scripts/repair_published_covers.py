@@ -36,10 +36,10 @@ RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
         "expected": "mousse de maracujá servida em taça, com polpa amarelo-alaranjada e sementes escuras de maracujá claramente visíveis na cobertura ou ao lado; uma mousse branca genérica, frutas vermelhas, morango, framboesa, hortelã ou sobremesa de chocolate NÃO correspondem",
         "terms": [
-            "Brazilian passion fruit mousse yellow pulp black seeds in glass cup",
-            "mousse de maracuja com polpa amarela e sementes pretas",
-            "passion fruit mousse topped with fresh passion fruit pulp and seeds",
-            "Brazilian mousse de maracuja dessert passionfruit topping glass"
+            "MouseDeMaracuja",
+            "Mousse de maracujá passion fruit mousse dessert",
+            "Brazilian passion fruit mousse in serving glass with yellow pulp and dark seeds",
+            "mousse de maracuja sobremesa cremosa em taca com polpa e sementes"
         ],
     },
     "bolo-de-chocolate-classico": {
