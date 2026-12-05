@@ -246,44 +246,85 @@ def _vision(raw: bytes, mime: str, title: str) -> dict[str, Any]:
 def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], str]:
     queries = tip_queries(title) if kind == "dica" else recipe_queries(title)
     providers = [("pixabay", _search_pixabay), ("pexels", _search_pexels)]
-    failures=[]
-    visual_checks=0
+    failures: list[str] = []
+    visual_checks = 0
+
     for query in queries:
         for provider_name, search in providers:
             try:
-                candidates=search(query)
+                candidates = search(query)
             except Exception as exc:
-                reason=re.sub(r"https?://\S+","[url]",str(exc))[:120]
-                failures.append(f"{provider_name}:{type(exc).__name__}:{reason}")
+                reason = re.sub(r"https?://\S+", "[url]", str(exc))[:160]
+                failures.append(f"{provider_name}:search:{type(exc).__name__}:{reason}")
                 continue
-            for candidate in candidates[:4]:
+
+            if not candidates:
+                failures.append(f"{provider_name}:sem_resultados:{query[:70]}")
+                continue
+
+            for candidate in candidates:
                 if visual_checks >= 8:
                     break
-                if int(candidate.get("width") or 0)<1280 or int(candidate.get("height") or 0)<=0 or int(candidate["width"])<int(candidate["height"]):
+                width = int(candidate.get("width") or 0)
+                height = int(candidate.get("height") or 0)
+                if width < 1280 or height <= 0 or width < height:
+                    failures.append(f"{provider_name}:dimensoes_insuficientes:{width}x{height}")
                     continue
-                image_url=candidate.get("image_url") or ""
-                hosts=("images.pexels.com",) if provider_name=="pexels" else ("pixabay.com","cdn.pixabay.com")
-                page_hosts=("pexels.com",) if provider_name=="pexels" else ("pixabay.com",)
+
+                image_url = candidate.get("image_url") or ""
+                hosts = ("images.pexels.com",) if provider_name == "pexels" else ("pixabay.com", "cdn.pixabay.com")
+                page_hosts = ("pexels.com",) if provider_name == "pexels" else ("pixabay.com",)
                 try:
-                    _public_https(image_url,hosts); _public_https(candidate.get("page_url",""),page_hosts)
-                    raw=_download(image_url,hosts)
-                    webp,verified=_to_webp(raw)
+                    _public_https(image_url, hosts)
+                    _public_https(candidate.get("page_url", ""), page_hosts)
+                    raw = _download(image_url, hosts)
+                    webp, verified = _to_webp(raw)
                     visual_checks += 1
-                    vision=_vision(webp,"image/webp",title)
-                    accepted=(vision.get("match") is True and float(vision.get("confidence",0))>=0.8
-                        and vision.get("composition_ok") is True and vision.get("contains_people") is False
-                        and vision.get("contains_text_or_logo") is False)
+                    vision = _vision(webp, "image/webp", title)
+
+                    accepted = (
+                        vision.get("match") is True
+                        and float(vision.get("confidence", 0)) >= 0.8
+                        and vision.get("composition_ok") is True
+                        and vision.get("contains_people") is False
+                        and vision.get("contains_text_or_logo") is False
+                    )
                     if not accepted:
+                        failures.append(
+                            f"{provider_name}:reprovada_visualmente:"
+                            f"match={vision.get('match')},confidence={vision.get('confidence')},"
+                            f"composition={vision.get('composition_ok')},"
+                            f"people={vision.get('contains_people')},"
+                            f"text_logo={vision.get('contains_text_or_logo')}"
+                        )
                         continue
-                    cover={**candidate,"sourceImageUrl":image_url,"sourcePageUrl":candidate["page_url"],
-                        "visualValidation":vision,"verifiedFile":verified,"originalSourceImageUrl":image_url}
-                    return image_url,base64.b64encode(webp).decode("ascii"),candidate.get("title") or title,cover,"image/webp"
+
+                    cover = {
+                        **candidate,
+                        "sourceImageUrl": image_url,
+                        "sourcePageUrl": candidate["page_url"],
+                        "visualValidation": vision,
+                        "verifiedFile": verified,
+                        "originalSourceImageUrl": image_url,
+                    }
+                    return (
+                        image_url,
+                        base64.b64encode(webp).decode("ascii"),
+                        candidate.get("title") or title,
+                        cover,
+                        "image/webp",
+                    )
                 except Exception as exc:
-                reason=re.sub(r"https?://\S+","[url]",str(exc))[:120]
-                    failures.append(f"{provider_name}:{type(exc).__name__}:{reason}")
+                    reason = re.sub(r"https?://\S+", "[url]", str(exc))[:160]
+                    failures.append(f"{provider_name}:candidato:{type(exc).__name__}:{reason}")
                     continue
-                if visual_checks >= 8:
-                    break
+
+            if visual_checks >= 8:
+                break
         if visual_checks >= 8:
             break
-    raise ImagePipelineError("Nenhuma imagem passou por origem, formato, dimensões e validação visual após até 8 verificações. "+", ".join(failures[-8:]))
+
+    raise ImagePipelineError(
+        f"Nenhuma imagem passou na validação após {visual_checks} verificações visuais. "
+        + "; ".join(failures[-16:])
+    )
