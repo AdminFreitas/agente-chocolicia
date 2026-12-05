@@ -15,7 +15,10 @@ from services.image_providers.openverse import OpenverseProvider
 from services.image_providers.wikimedia import WikimediaProvider
 from services.image_providers.storage import baixar_e_processar_imagem
 from services.image_providers.database import registrar_imagem
-from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
+from agente_receitas.services.image_providers.storage import (
+    baixar_imagem_em_memoria,
+    preparar_imagem_webp_base64,
+)
 from services.image_providers.vision import verificar_correspondencia_visual
 from services.image_providers.query_builder import build_recipe_image_queries
 
@@ -135,6 +138,9 @@ class ImageSelector:
                         if c.is_commercial_friendly and c.is_horizontal and c.width >= min_width
                     ]
                     escolhido: StandardImageResult | None = None
+                    imagem_base64_validada: str | None = None
+                    arquivo_verificado: dict | None = None
+                    validacao_visual: dict | None = None
                     descricao_alvo = (
                         f"{titulo}. Categoria: {categoria}. Subcategoria: {subcategoria}. "
                         f"Ingredientes principais: {', '.join((ingredientes or [])[:8])}."
@@ -162,7 +168,18 @@ class ImageSelector:
                                 baixada.conteudo, baixada.mime, descricao_alvo
                             )
                             if correta:
+                                try:
+                                    imagem_base64_validada, arquivo_verificado = preparar_imagem_webp_base64(
+                                        baixada.conteudo
+                                    )
+                                except Exception as exc:
+                                    logger.warning(
+                                        "Capa aprovada visualmente, mas a normalização falhou (%s); candidata recusada",
+                                        type(exc).__name__,
+                                    )
+                                    continue
                                 escolhido = candidata
+                                validacao_visual = visao
                                 logger.info(
                                     "Capa confirmada visualmente: %s / %s",
                                     candidata.provider, candidata.provider_image_id,
@@ -197,6 +214,7 @@ class ImageSelector:
                         "sourcePageUrl": escolhido.original_page_url,
                         "author": escolhido.photographer,
                         "authorUrl": escolhido.photographer_url,
+                        "authorUrl": escolhido.photographer_url,
                         "license": escolhido.license,
                         "licenseUrl": escolhido.license_url,
                         "attributionText": escolhido.attribution_text,
@@ -204,6 +222,9 @@ class ImageSelector:
                         "width": escolhido.width,
                         "height": escolhido.height,
                         "search_query": query_texto,
+                        "image_data_base64": imagem_base64_validada,
+                        "verifiedFile": arquivo_verificado,
+                        "visualValidation": validacao_visual,
                     }
 
                     # Se solicitado o download real e armazenamento
