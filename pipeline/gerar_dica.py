@@ -293,7 +293,7 @@ def _cover_image_data(
             },
         }
     queries = _consultas_imagem_dica(titulo)
-    provedores = (PixabayProvider(), PexelsProvider())
+    provedores = (WikimediaProvider(), PexelsProvider(), PixabayProvider())
     falhas: list[str] = []
     verificacoes_visuais = 0
 
