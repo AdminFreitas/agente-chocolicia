@@ -61,6 +61,6 @@ class SiteClient:
 
 
 def stable_idempotency_key(kind: str, topic: str, content: dict[str, Any]) -> str:
-    canonical = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps({"kind": kind, "topic": topic, "content": content}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return f"chocolicia-{kind}-{digest[:48]}"
