@@ -1,15 +1,31 @@
 """Verificação visual de relevância para capas editoriais da Chocolícia."""
 from __future__ import annotations
+
 import json
 import os
+import time
+
+
+def _erro_transitorio(exc: Exception) -> bool:
+    """Identifica indisponibilidade temporária/cota para permitir nova tentativa."""
+    mensagem = f"{type(exc).__name__}: {exc}".lower()
+    marcadores = (
+        "429", "503", "500", "resource_exhausted", "resource exhausted",
+        "too many requests", "service unavailable", "unavailable",
+        "deadline exceeded", "timeout", "temporarily unavailable",
+    )
+    return any(marcador in mensagem for marcador in marcadores)
+
 
 def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dict]:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return False, {"reason": "GEMINI_API_KEY ausente"}
+
     try:
         from google import genai
         from google.genai import types
+
         client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(timeout=45_000),
@@ -35,11 +51,27 @@ def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> 
             "Julgue somente os pixels, nunca o nome do arquivo, URL ou texto alternativo. "
             "Na dúvida, match=false e confidence abaixo de 0.8."
         )
-        response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
-            contents=[prompt, types.Part.from_bytes(data=imagem, mime_type=mime)],
-            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0),
-        )
+
+        # Gemini pode responder 429/503 mesmo com intervalo entre chamadas.
+        # Repetimos somente erros transitórios; falhas editoriais/JSON não são mascaradas.
+        response = None
+        for tentativa in range(4):
+            try:
+                response = client.models.generate_content(
+                    model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+                    contents=[prompt, types.Part.from_bytes(data=imagem, mime_type=mime)],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0,
+                    ),
+                )
+                break
+            except Exception as exc:
+                if tentativa == 3 or not _erro_transitorio(exc):
+                    raise
+                espera = 20 * (2 ** tentativa)
+                time.sleep(espera)
+
         data = json.loads((response.text or "").strip())
         confidence = float(data.get("confidence", 0))
         detalhes = {
