@@ -1,0 +1,72 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from services.image_providers.base import StandardImageResult
+from services.image_providers.selector import ImageSelector
+
+
+class FakeProvider:
+    def __init__(self, name, candidates):
+        self.name = name
+        self.candidates = candidates
+        self.calls = 0
+
+    def is_available(self):
+        return True
+
+    def search(self, **kwargs):
+        self.calls += 1
+        return self.candidates
+
+
+def candidate(provider, index):
+    return StandardImageResult(
+        provider=provider,
+        provider_image_id=f"{provider}-{index}",
+        title="Imagem de teste",
+        original_image_url=f"https://{provider}.example/{index}.jpg",
+        original_page_url=f"https://{provider}.example/photo/{index}",
+        photographer="Autor",
+        photographer_url=None,
+        license="CC0",
+        license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+        attribution_text="Foto: Autor",
+        width=1600,
+        height=1000,
+    )
+
+
+class ImageSelectorFallbackTests(unittest.TestCase):
+    def test_continua_em_outro_provedor_depois_de_oito_rejeicoes(self):
+        primeiro = FakeProvider(
+            "pixabay", [candidate("pixabay", index) for index in range(8)]
+        )
+        segundo = FakeProvider("pexels", [candidate("pexels", 1)])
+        seletor = ImageSelector()
+        seletor.providers = [primeiro, segundo]
+
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        with patch(
+            "services.image_providers.selector.baixar_imagem_em_memoria",
+            return_value=baixada,
+        ), patch(
+            "services.image_providers.selector.verificar_correspondencia_visual",
+            side_effect=[
+                (False, {"reason": "imagem incompatível"})
+            ] * 8 + [(True, {"description": "capa correta"})],
+        ):
+            resultado = seletor.buscar_e_armazenar_imagem(
+                titulo="Torta Holandesa",
+                categoria="Tortas",
+                baixar=False,
+            )
+
+        self.assertEqual(primeiro.calls, 1)
+        self.assertEqual(segundo.calls, 1)
+        self.assertIsNotNone(resultado)
+        self.assertEqual(resultado["provider"], "pexels")
+
+
+if __name__ == "__main__":
+    unittest.main()
