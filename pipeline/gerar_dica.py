@@ -559,7 +559,7 @@ def _validar_novidade_editorial(
     tokens_titulo_novo = _tokens_editoriais(titulo)
     for indice, anterior in enumerate(titulos_recentes[:30]):
         tokens_titulo_antigo = _tokens_editoriais(anterior)
-        if len(tokens_titulo_novo) >= 4 and len(tokens_titulo_antigo) >= 4:
+        if len(tokens_titulo_novo) >= 3 and len(tokens_titulo_antigo) >= 3:
             similaridade_titulo = len(tokens_titulo_novo & tokens_titulo_antigo) / max(
                 1, len(tokens_titulo_novo | tokens_titulo_antigo)
             )
