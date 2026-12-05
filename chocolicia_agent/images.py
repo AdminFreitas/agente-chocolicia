@@ -222,7 +222,8 @@ def _vision(raw: bytes, mime: str, title: str) -> dict[str, Any]:
             finally:
                 client.close()
         except Exception as exc:
-            errors.append("gemini:"+type(exc).__name__)
+            reason=re.sub(r"https?://\\S+","[url]",str(exc))[:160]
+            errors.append("gemini:"+type(exc).__name__+":"+reason)
     for provider, key_name, url, model in [
         ("groq","GROQ_API_KEY","https://api.groq.com/openai/v1/chat/completions",os.getenv("GROQ_VISION_MODEL","qwen/qwen3.8-27b")),
         ("openrouter","OPENROUTER_API_KEY","https://openrouter.ai/api/v1/chat/completions",os.getenv("OPENROUTER_VISION_MODEL","qwen/qwen3.8-27b"))]:
@@ -239,7 +240,8 @@ def _vision(raw: bytes, mime: str, title: str) -> dict[str, Any]:
             data["provider"]=provider
             return data
         except Exception as exc:
-            errors.append(provider+":"+type(exc).__name__)
+            reason=re.sub(r"https?://\\S+","[url]",str(exc))[:160]
+            errors.append(provider+":"+type(exc).__name__+":"+reason)
     raise ImagePipelineError("Nenhum provedor de visão conseguiu validar a capa: "+", ".join(errors))
 
 
