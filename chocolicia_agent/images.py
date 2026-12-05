@@ -200,9 +200,10 @@ def _vision(raw: bytes, mime: str, title: str) -> dict[str, Any]:
       "match boolean, confidence number, description string, contains_people boolean, "
       "contains_text_or_logo boolean e composition_ok boolean. O tema principal solicitado é: "
       + title + ". A imagem precisa mostrar claramente esse tema, não apenas algo genericamente "
-      "relacionado a comida/confeitaria. Reprove banheiros, interiores sem relação, pessoas como "
-      "assunto principal, marcas d'água, texto e logotipos. Não deduza pelo nome ou URL da imagem. "
-      "Na dúvida, match=false e confidence abaixo de 0.8."
+      "relacionado a comida/confeitaria. Reprove banheiros e interiores sem relação. Pessoas, rostos ou corpos "
+      "não podem dominar a composição nem competir com o objeto principal. Mãos e braços parcialmente visíveis "
+      "são permitidos quando demonstram o uso de utensílio ou produto. Reprove marcas d'água, texto e logotipos. "
+      "Não deduza pelo nome ou URL da imagem. Na dúvida, match=false e confidence abaixo de 0.8."
     )
     encoded=base64.b64encode(raw).decode("ascii")
     errors=[]
