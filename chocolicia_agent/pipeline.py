@@ -43,7 +43,7 @@ def _research(topic: str, *, required: bool) -> list[dict[str, str]]:
 
 
 def _is_sensitive(topic: str) -> bool:
-    return bool(re.search(r"validade|conserva|armazen|refrigera|congel|descongel|contamina|higien|seguran[cç]a alimentar|temperatura|intoxica",topic,re.I))
+    return bool(re.search(r"validade|conserva|armazen|refrigera|congel|descongel|contamina|higien|limpez|seguran[cç]a alimentar|temperatura|intoxica",topic,re.I))
 
 
 def _json_prompt(kind: str, topic: str, research: list[dict[str,str]], subcategory: str="") -> str:
@@ -123,7 +123,13 @@ def run(kind: str, topic: str="automatico", subcategory: str="") -> dict[str,Any
     research=_research(selected,required=_is_sensitive(selected))
     prompt=_json_prompt(kind,selected,research,subcategory)
     generated,model=generate_json(prompt)
-    if _is_sensitive(selected):
+    generated_text=json.dumps(generated,ensure_ascii=False)
+    if _is_sensitive(generated_text) and not research:
+        research=_research(selected + " segurança alimentar conservação e higiene",required=True)
+        prompt=_json_prompt(kind,selected,research,subcategory)
+        generated,model=generate_json(prompt)
+        generated_text=json.dumps(generated,ensure_ascii=False)
+    if _is_sensitive(generated_text):
         source_urls=[item["url"] for item in research]
         if kind=="dica":
             text_to_check=str(generated.get("content",""))
