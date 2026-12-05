@@ -21,6 +21,9 @@ from services.image_providers.query_builder import build_recipe_image_queries
 
 logger = logging.getLogger(__name__)
 
+# Limite global de downloads/verificações visuais por execução de busca.
+MAX_VISUAL_CHECKS = 20
+
 
 # Termos culinários frequentes de confeitaria (PT -> EN) para enriquecimento de busca
 DICIONARIO_CULINARIO_EN = {
@@ -146,7 +149,7 @@ class ImageSelector:
                         ),
                     }
                     for candidata in validos[:8]:
-                        if verificacoes_visuais >= 20:
+                        if verificacoes_visuais >= MAX_VISUAL_CHECKS:
                             break
                         hosts = hosts_por_provedor.get(candidata.provider, ())
                         if not hosts:
@@ -173,7 +176,7 @@ class ImageSelector:
                         except Exception as exc:
                             logger.warning("Candidata de capa recusada (%s)", type(exc).__name__)
                     if escolhido is None:
-                        if verificacoes_visuais >= 8:
+                        if verificacoes_visuais >= MAX_VISUAL_CHECKS:
                             return None
                         continue
 
