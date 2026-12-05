@@ -254,6 +254,22 @@ class DicaFlowTests(unittest.TestCase):
         self.assertFalse(any("thermometer" in consulta for consulta in consultas))
 
 
+    def test_consultas_especificas_de_equipamentos_precedem_titulo_generico(self):
+        queries = gerar_dica._consultas_imagem_dica(
+            "Uso da derretedeira de chocolate para evitar desperdício"
+        )
+        self.assertEqual(queries[0], "Photo Tempereuse")
+        self.assertIn("chocolate tempering machine filled with melted chocolate", queries)
+
+    def test_consulta_de_mousse_prioriza_sobremesa_com_maracuja(self):
+        queries = gerar_dica._consultas_imagem_dica(
+            "Mousse de maracujá com textura aerada"
+        )
+        self.assertEqual(
+            queries[0],
+            "Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds",
+        )
+
     def test_busca_de_imagem_para_termometro_e_derretedeira_e_especifica(self):
         termometro = gerar_dica._consultas_imagem_dica(
             "Termômetro culinário no chocolate: uso correto e leitura precisa"
