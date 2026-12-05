@@ -195,6 +195,7 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(capa["provenance"]["author"], "Autora Teste")
         self.assertEqual(capa["provenance"]["license"], "Pixabay Content License")
         validar.assert_called_once()
+        self.assertIn("organizar bancada", validar.call_args.args[2])
         baixar.assert_called_once()
 
     def test_pixabay_com_arquivo_invalido_faz_fallback_para_pexels(self):
@@ -262,6 +263,19 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(len(historico), 1)
         self.assertEqual(historico[0]["title"], "")
         self.assertEqual(historico[0]["image_sha256"], "d" * 64)
+
+    def test_conteudo_semanticalmente_repetido_e_bloqueado(self):
+        anterior = "Organizar a bancada e separar ingredientes e utensílios antes da produção."
+        novo = {
+            "titulo": "Prepare a bancada antes de iniciar a confeitaria",
+            "corpo": "Organize a bancada e separe ingredientes, utensílios e recipientes antes de começar a produção. " * 12,
+        }
+        with self.assertRaises(gerar_dica.DicaInvalida):
+            gerar_dica._validar_novidade_editorial(
+                novo, "preparo", "como organizar a bancada antes de começar a produção",
+                ["Organizar a bancada e separar ingredientes"],
+                [anterior],
+            )
 
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):
