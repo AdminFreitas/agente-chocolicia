@@ -26,6 +26,7 @@ from agente_receitas.services.image_providers.pixabay import PixabayProvider
 from agente_receitas.services.image_providers.wikimedia import WikimediaProvider
 from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services import llm_service
+from services.image_providers.query_builder import build_tip_image_queries
 from services.image_providers.vision import verificar_correspondencia_visual
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
@@ -209,45 +210,10 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = 
         ) from exc
 
 
-def _consultas_imagem_dica(titulo: str) -> list[str]:
-    normalized=unicodedata.normalize("NFKD",titulo.lower()).encode("ascii","ignore").decode("ascii")
-    mapping=[
-        ("mousse de maracuja","Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds"),
-        ("mousse","mousse dessert"),("maracuja","passion fruit"),
-        ("batedeira planetaria","stand mixer baking"),("batedeira","electric mixer baking"),
-        ("mixer","hand blender pastry kitchen"),("higienizacao","cleaning sanitizing pastry kitchen"),
-        ("higiene","clean hygienic pastry kitchen workstation"),("organizar","organized professional pastry kitchen workstation"),
-        ("organizacao","organized pastry kitchen workstation"),("mise en place","pastry chef mise en place ingredients"),
-        ("batedor","stand mixer whisk paddle dough hook attachments"),("balanca","digital kitchen scale weighing ingredients"),
-        ("precificacao","bakery pricing cost calculation"),("preco de venda","bakery pricing cost calculation"),
-        ("margem","bakery profit margin costing worksheet"),("custo","bakery ingredient costing calculator"),
-        ("natal","christmas confectionery gift boxes"),("fim do ano","christmas dessert confectionery display"),
-        ("venda","bakery seasonal product display gift assortment"),("embalagem","pastry dessert packaging gift box"),
-        ("estoque","pastry kitchen ingredient storage containers"),("armazenar","pastry ingredient storage airtight containers"),
-        ("geladeira","commercial pastry kitchen refrigerator organized"),("freezer","commercial bakery freezer storage"),
-        ("validade","food date labels ingredient storage kitchen"),("conservacao","bakery equipment care maintenance"),
-        ("manutencao","bakery mixer appliance maintenance cleaning"),("limpeza","clean pastry kitchen equipment"),
-        ("derretedeira","Photo Tempereuse"),
-        ("derretedeira","chocolate tempering machine filled with melted chocolate"),
-        ("derretedeira","commercial chocolate melter machine with stainless steel bowl"),
-        ("derretedeira","commercial chocolate melting machine chocolate melter"),
-        ("derretedeira","electric chocolate melter machine with stainless steel warming bowl"),
-        ("derretedeira","professional chocolate melting tank in a confectionery kitchen"),
-        ("derretedeira","countertop chocolate melting machine filled with melted chocolate"),
-        ("termometro","digital probe kitchen thermometer measuring melted chocolate in a bowl"),
-        ("termometro","close-up food thermometer probe inserted into melted chocolate"),
-        ("termometro","infrared thermometer measuring chocolate on a pastry workstation"),
-    ]
-    translated=[en for term,en in mapping if term in normalized]
-    # Consultas específicas vêm antes do título genérico. Assim o teto de
-    # verificações visuais não é consumido por fotos irrelevantes antes de
-    # consultar imagens que mostram a máquina ou a sobremesa exata.
-    queries = translated + [titulo.strip()]
-    result=[]; seen=set()
-    for query in queries:
-        if query and query.casefold() not in seen:
-            seen.add(query.casefold()); result.append(query)
-    return result
+def _consultas_imagem_dica(titulo: str, contexto_visual: str = "") -> list[str]:
+    """Prioriza objetos e cenas citados no título e no conteúdo da dica."""
+    return build_tip_image_queries(titulo, contexto_visual)
+
 
 
 def _recortar(texto: str, limite: int) -> str:
@@ -340,7 +306,7 @@ def _cover_image_data(
                 "verifiedFile": arquivo,
             },
         }
-    queries = _consultas_imagem_dica(titulo)
+    queries = _consultas_imagem_dica(titulo, contexto_visual)
     provedores = (PixabayProvider(), PexelsProvider(), WikimediaProvider())
     falhas: list[str] = []
     verificacoes_visuais = 0
@@ -351,12 +317,12 @@ def _cover_image_data(
                 falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
                 continue
             try:
-                candidatas=provedor.search(query=query,limit=12,min_width=1280,lang="en")
+                candidatas=provedor.search(query=query,limit=6,min_width=1280,lang="en")
             except Exception as exc:
                 falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
                 continue
             for candidata in candidatas:
-                if verificacoes_visuais >= 12:
+                if verificacoes_visuais >= 24:
                     break
                 if candidata.provider != provedor.name or candidata.original_image_url in imagens_recentes:
                     continue
