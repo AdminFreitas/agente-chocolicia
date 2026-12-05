@@ -59,7 +59,7 @@ def _research(topic: str, *, required: bool) -> list[dict[str, str]]:
 
 
 def _is_sensitive(topic: str) -> bool:
-    return bool(re.search(r"validade|conserva|armazen|refrigera|congel|descongel|contamina|higien|limpez|seguran[cç]a alimentar|temperatura|intoxica",topic,re.I))
+    return bool(re.search(r"validade|armazen(?:amento|ar).{0,30}(?:alimento|ingrediente|recheio|doce|chocolate)|(?:alimento|ingrediente|recheio|doce|chocolate).{0,30}armazen|conserva(?:ção|r).{0,30}(?:alimento|ingrediente|recheio|doce|chocolate)|refrigera|congel|descongel|contamina|higien|limpez.{0,30}(?:utens[ií]lio|superf[ií]cie|bancada|alimento)|seguran[cç]a alimentar|temperatura|intoxica",topic,re.I))
 
 
 def _json_prompt(kind: str, topic: str, research: list[dict[str,str]], subcategory: str="") -> str:
@@ -141,12 +141,14 @@ def run(kind: str, topic: str="automatico", subcategory: str="", editorial_topic
                   "sobremesa de verão para confeitaria" if month in (1,2) else
                   "receita especial de confeitaria" )
     editorial_topic=editorial_topic or selected
-    research=_research(editorial_topic,required=_is_sensitive(editorial_topic))
+    research_required=_is_sensitive(editorial_topic)
+    research=_research(editorial_topic,required=research_required)
     prompt=_json_prompt(kind,editorial_topic,research,subcategory)
     generated,model=generate_json(prompt)
     generated_text=json.dumps(generated,ensure_ascii=False)
-    if _is_sensitive(generated_text) and not research:
+    if _is_sensitive(generated_text) and not research_required:
         research=_research(editorial_topic + " segurança alimentar conservação e higiene",required=True)
+        research_required=True
         prompt=_json_prompt(kind,editorial_topic,research,subcategory)
         generated,model=generate_json(prompt)
         generated_text=json.dumps(generated,ensure_ascii=False)
