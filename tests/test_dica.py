@@ -190,7 +190,10 @@ class DicaFlowTests(unittest.TestCase):
                             with patch.object(gerar_dica, "verificar_correspondencia_visual", return_value=(
                                 True, {"match": True, "confidence": 0.95, "description": "Chocolate preparado em bancada"}
                             )) as validar:
-                                capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
+                                capa = gerar_dica._cover_image_data(
+                                    "Como preparar chocolate", "preparo",
+                                    contexto_visual="Dica: organizar bancada e separar ingredientes e utensílios.",
+                                )
         self.assertEqual(capa["provenance"]["provider"], "pixabay")
         self.assertEqual(capa["provenance"]["author"], "Autora Teste")
         self.assertEqual(capa["provenance"]["license"], "Pixabay Content License")
