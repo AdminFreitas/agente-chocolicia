@@ -151,6 +151,12 @@ def _repair_recipe(
         **({"derivativeLicense": result.cover["license"]} if "sa" in str(result.cover.get("license", "")).lower() else {}),
     }
     alt = str(meta.get("visao") or f"Fotografia de {spec['expected']}")
+    before_detail = _json(client.get(
+        f"{BASE_URL}/api/recipes/{slug}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    ))
+    before_recipe = before_detail.get("recipe") if isinstance(before_detail.get("recipe"), dict) else before_detail
+    old_url = str(before_recipe.get("coverImageUrl") or before_recipe.get("cover_image_url") or "")
     payload = {
         "slug": slug,
         "sourceImageUrl": result.cover["sourceImageUrl"],
@@ -164,6 +170,14 @@ def _repair_recipe(
         json=payload,
     )
     response.raise_for_status()
+    after_detail = _json(client.get(
+        f"{BASE_URL}/api/recipes/{slug}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    ))
+    after_recipe = after_detail.get("recipe") if isinstance(after_detail.get("recipe"), dict) else after_detail
+    saved_url = str(after_recipe.get("coverImageUrl") or after_recipe.get("cover_image_url") or "")
+    if not saved_url or saved_url != result.cover["sourceImageUrl"] or saved_url == old_url:
+        raise RuntimeError(f"A API não confirmou uma URL nova para a capa da receita {slug}.")
     used.registrar(
         result.cover["sourceImageUrl"], meta["sha256"],
         result.cover["provider"], meta.get("provider_image_id", ""),
@@ -319,6 +333,7 @@ def main() -> int:
             except Exception as exc:
                 failures.append(f"receita:{slug}:{type(exc).__name__}")
                 log.exception("Falha ao corrigir receita %s: %s", slug, type(exc).__name__)
+        recent_hashes.update(getattr(used, "_hashes", set()))
         try:
             _repair_tips(client, token, recent_urls, recent_hashes)
         except Exception as exc:
