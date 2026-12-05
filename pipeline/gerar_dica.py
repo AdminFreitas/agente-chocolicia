@@ -435,6 +435,12 @@ def _cover_image_data(
     )
 
 
+def chave_idempotencia_dica(run_id: str) -> str:
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("run_id é obrigatório para gerar a chave idempotente da dica.")
+    return hashlib.sha256(f"tip|{run_id.strip()}".encode("utf-8")).hexdigest()
+
+
 def montar_payload(
     dados: dict, topico: str, meta: dict, status: str, run_id: str,
     imagens_recentes: list[str] | None = None, hashes_recentes: list[str] | None = None,
@@ -471,7 +477,7 @@ def montar_payload(
         "status": status,
         # Compatibilidade com o contrato antigo; o site atribui o estado final após validação automática.
         "reviewStatus": "pending",
-        "agentIdempotencyKey": hashlib.sha256(f"tip|{topico}|{run_id}".encode("utf-8")).hexdigest(),
+        "agentIdempotencyKey": chave_idempotencia_dica(run_id),
         "generationMeta": {
             "run_id": run_id,
             "topic_slug": topico,
