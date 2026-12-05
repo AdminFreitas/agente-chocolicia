@@ -50,11 +50,11 @@ Pesquisa editorial é apoio, não bloqueio universal. Receitas comuns e receitas
 ## Fases
 
 - [x] Isolar a reconstrução em branch sem alterar `main`, workflows ativos ou banco Production.
-- [ ] Implementar cliente de IA, retentativas e parsing estruturado.
-- [ ] Implementar seleção editorial e histórico.
-- [ ] Implementar provedores de imagem, licença, conversão e visão.
-- [ ] Implementar os dois publicadores conforme os contratos do site.
-- [ ] Criar testes unitários e de contrato sem publicar dados.
+- [x] Implementar cliente de IA, retentativas e parsing estruturado.
+- [x] Implementar seleção editorial e histórico.
+- [x] Implementar provedores de imagem, licença, conversão WebP e visão.
+- [x] Implementar os dois construtores/publicadores conforme os contratos do site.
+- [x] Criar testes unitários e de contrato sem publicar dados (CI executado com sucesso; novas alterações seguem em validação).
 - [ ] Integrar workflows somente após testes locais/CI.
 - [ ] Comprovar publicação real em Production e visibilidade no site.
 
