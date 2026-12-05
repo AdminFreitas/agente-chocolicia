@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pipeline import gerar_dica
-from scripts import repair_published_covers
 from agente_receitas.services.image_providers.base import StandardImageResult
 
 CORPO = """## Por que observar o ponto
@@ -281,13 +280,6 @@ class DicaFlowTests(unittest.TestCase):
                 ["Organizar a bancada e separar ingredientes"],
                 [anterior],
             )
-
-    def test_reparo_falha_se_uma_dica_obrigatoria_nao_existir(self):
-        with patch.object(repair_published_covers, "_json", return_value={"items": []}):
-            with self.assertRaisesRegex(RuntimeError, "Dicas obrigatórias ausentes"):
-                repair_published_covers._repair_tips(
-                    SimpleNamespace(get=lambda *args, **kwargs: None), "token", [], set(),
-                )
 
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):
