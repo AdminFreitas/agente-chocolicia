@@ -155,7 +155,7 @@ def build_payload(
 
     cover_data = _validate_cover(cover)
     topic_slug = slugify(topic) or slug
-    idempotency_key = hashlib.sha256(f"recipe|{topic_slug}|{run_id}".encode("utf-8")).hexdigest()
+    idempotency_key = hashlib.sha256(f"recipe|{run_id}".encode("utf-8")).hexdigest()
 
     required = ("prepTimeMin", "cookTimeMin", "servings", "difficulty", "ingredients", "steps")
     missing = [key for key in required if key not in generated]
