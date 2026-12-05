@@ -59,6 +59,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validar branch e credenciais de publicação
+        shell: bash
+        env:
+          SITE_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
+          GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Os workflows de produção só podem executar na branch main."
+            exit 1
+          fi
+          if [[ -z "$SITE_TOKEN" ]]; then
+            echo "::error::Secret RECIPES_AGENT_TOKEN ausente nos Secrets do repositório GitHub."
+            exit 1
+          fi
+          if [[ -z "$GEMINI_KEY" && -z "$GROQ_KEY" && -z "$OPENROUTER_KEY" ]]; then
+            echo "::error::Configure pelo menos um Secret de IA: GEMINI_API_KEY, GROQ_API_KEY ou OPENROUTER_API_KEY."
+            exit 1
+          fi
+
       - name: Registrar contexto do agendamento
         shell: bash
         run: |
