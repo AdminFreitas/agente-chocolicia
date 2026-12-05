@@ -497,5 +497,48 @@ class DicaFlowTests(unittest.TestCase):
         cliente.assert_not_called()
 
 
+    def test_categoria_manual_recente_e_substituida(self):
+        historico = ["preparo", "preparo", "montagem-e-apresentacao"]
+        rng = SimpleNamespace(choice=lambda opcoes: opcoes[0])
+        with patch("builtins.print") as log:
+            selecionado = gerar_dica.escolher_topico("preparo", rng=rng, topicos_recentes=historico)
+        self.assertNotEqual(selecionado, "preparo")
+        log.assert_called_once()
+        self.assertIn("substituída", log.call_args.args[0])
+
+    def test_categoria_manual_fora_do_bloqueio_e_preservada(self):
+        selecionado = gerar_dica.escolher_topico(
+            "negocios", topicos_recentes=["preparo", "preparo", "ornamentacao"]
+        )
+        self.assertEqual(selecionado, "negocios")
+
+    def test_rotacao_automatica_exclui_tres_categorias_mais_recentes(self):
+        rng = SimpleNamespace(choice=lambda opcoes: opcoes[0])
+        historico = ["preparo", "negocios", "ornamentacao", "preparo"]
+        selecionado = gerar_dica.escolher_topico("automatico", rng=rng, topicos_recentes=historico)
+        self.assertNotIn(selecionado, set(historico[:3]))
+
+    def test_angulo_semelhante_ao_historico_e_bloqueado(self):
+        anterior = "como organizar a bancada antes de começar a produção"
+        candidato = "como organizar a bancada antes de iniciar a produção"
+        self.assertTrue(gerar_dica._angulo_semelhante_recente(candidato, [anterior]))
+
+    def test_angulo_distinto_nao_e_bloqueado(self):
+        self.assertFalse(gerar_dica._angulo_semelhante_recente(
+            "como escolher embalagem para transportar doces",
+            ["como higienizar bicos e mangas de confeitar"],
+        ))
+
+    def test_ausencia_de_pauta_inedita_interrompe_geracao(self):
+        with patch.object(gerar_dica, "_listar_dicas_recentes", return_value=[
+            {"title": f"Título {i}", "topic_slug": "preparo", "angle": angle}
+            for i, angle in enumerate(gerar_dica.TOPICOS["preparo"][1])
+        ]):
+            with patch.object(gerar_dica, "ClienteSite") as cliente:
+                with self.assertRaisesRegex(gerar_dica.DicaInvalida, "Não há pauta inédita"):
+                    gerar_dica.gerar_dica("preparo", dry_run=True)
+            cliente.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
