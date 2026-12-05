@@ -99,18 +99,24 @@ RECIPE_QUERIES = (
 
 
 def build_tip_image_queries(title: str, context: str = "") -> list[str]:
-    texto = _normalizar(f"{title} {context[:2500]}")
-    # Expressões mais específicas (ex.: "derretedeira") precedem termos amplos
-    # do contexto (ex.: "desperdício"), evitando que a consulta perca o objeto-alvo.
+    """Gera consultas exclusivamente a partir do título editorial.
+
+    O corpo completo pode mencionar exemplos, contraindicações ou assuntos
+    secundários (por exemplo, banheiro, limpeza ou pessoas) que não devem
+    determinar a fotografia de capa. Usar esse contexto como fonte de termos
+    fazia a busca abandonar o tema principal e retornar imagens sem relação.
+    """
+    titulo = " ".join(str(title or "").split()).strip()
+    texto = _normalizar(titulo)
     correspondencias = [
         (len(_normalizar(phrase)), ordem, query)
         for ordem, (phrase, query) in enumerate(TIP_QUERIES)
         if _normalizar(phrase) in texto
     ]
     correspondencias.sort(key=lambda item: (-item[0], item[1]))
-    specific = [query for _, _, query in correspondencias]
-    # Título exato é fallback secundário; a consulta semântica vem primeiro.
-    return _deduplicar(specific + [title])
+    especificas = [query for _, _, query in correspondencias]
+    # O título literal permanece como último fallback; o corpo nunca amplia a busca.
+    return _deduplicar(especificas + ([titulo] if titulo else []))
 
 
 def build_recipe_image_queries(
