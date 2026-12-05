@@ -43,19 +43,21 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-classico": {
-        "expected": "bolo clássico de chocolate, com massa visivelmente de chocolate e cobertura ou ganache; não bolo de frutas ou bolo claro",
+        "expected": "fatia de BOLO clássico de chocolate, com miolo aerado de bolo, camadas ou estrutura de bolo e cobertura/ganache; NÃO brownie, blondie, cookie, fondant ou sobremesa de chocolate sem bolo",
         "terms": [
-            "classic chocolate cake slice chocolate frosting",
-            "homemade chocolate cake with ganache",
-            "bolo de chocolate fatia cobertura",
+            "classic chocolate layer cake slice with chocolate ganache",
+            "homemade chocolate sponge cake layers with frosting",
+            "traditional chocolate birthday cake slice ganache crumb",
+            "bolo classico de chocolate em camadas cobertura cremosa",
         ],
     },
     "bolo-de-chocolate-fofinho-com-calda-cremosa": {
-        "expected": "fatia ou bolo fofinho de chocolate com calda ou cobertura cremosa de chocolate claramente visível; não bolo seco sem calda ou bolo de outro sabor",
+        "expected": "fatia de BOLO fofo de chocolate, com miolo leve e aerado de massa de bolo e calda ou cobertura cremosa de chocolate claramente visível; NÃO brownie compacto, cookie ou sobremesa com sorvete no lugar do bolo",
         "terms": [
-            "fluffy chocolate cake slice with chocolate sauce",
-            "soft chocolate cake glossy chocolate ganache",
-            "bolo de chocolate fofinho com calda cremosa",
+            "fluffy chocolate sponge cake slice with glossy chocolate sauce",
+            "soft airy chocolate layer cake with creamy ganache frosting",
+            "Brazilian chocolate cake with brigadeiro sauce slice",
+            "bolo fofinho de chocolate com calda cremosa fatia miolo aerado",
         ],
     },
     "torta-de-limao-com-base-crocante-e-creme-suave": {
@@ -79,8 +81,14 @@ KNOWN_BAD_RECIPE_HASHES = {
         "d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19",
         "06935b7234407b064a8bca75b5defe52a08ce28331d24bd157e5693ae61be6c0",
     },
-    "bolo-de-chocolate-fofinho-com-calda-cremosa": {"d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19"},
-    "bolo-de-chocolate-classico": {"8a52aa19e81a096d5181702b646e4e314a4b0c2eb1abc1a8a3e59141c88126c0"},
+    "bolo-de-chocolate-fofinho-com-calda-cremosa": {
+        "d636891439bd372a3b49c7bec3639daddd9aa375bf8587e631713e663cab7c19",
+        "38a3bd93ed60a16a3bd2772e112a13b02f8642e8c3de3ade90bb90bf3d005d2b",
+    },
+    "bolo-de-chocolate-classico": {
+        "8a52aa19e81a096d5181702b646e4e314a4b0c2eb1abc1a8a3e59141c88126c0",
+        "cdd653fb610b42e419dc0b1309b9127b964d87a567977fdd10d3cd141a98f5c5",
+    },
     "torta-de-limao-com-base-crocante-e-creme-suave": {"3c9366645542d3bb7e0cbb0464d01b4ca129b5dbb2d346e2a263d41e1381e90f"},
 }
 KNOWN_BAD_TIP_HASHES = {
@@ -187,6 +195,14 @@ def _mousse_description_is_specific(description: str) -> bool:
     return any(term in text for term in ("maracuj", "passion fruit", "passionfruit"))
 
 
+
+def _chocolate_cake_description_is_specific(description: str) -> bool:
+    text = (description or "").casefold()
+    cake_terms = ("bolo", "cake", "sponge", "layer cake")
+    excluded_terms = ("brownie", "blondie", "cookie", "fudge square")
+    return any(term in text for term in cake_terms) and not any(term in text for term in excluded_terms)
+
+
 class _StrictRecipeVision(GeminiVerificadorVisao):
     """Não aceita mousse genérica como comprovação de mousse de maracujá."""
 
@@ -199,6 +215,14 @@ class _StrictRecipeVision(GeminiVerificadorVisao):
             result.prato_correto = False
             result.observacao = (
                 result.observacao + " | Reprovada: a descrição visual não confirma maracujá."
+            )[:240]
+        if self.slug in {
+            "bolo-de-chocolate-classico",
+            "bolo-de-chocolate-fofinho-com-calda-cremosa",
+        } and not _chocolate_cake_description_is_specific(result.observacao):
+            result.prato_correto = False
+            result.observacao = (
+                result.observacao + " | Reprovada: não foi confirmado bolo fofo; brownie não corresponde."
             )[:240]
         return result
 
