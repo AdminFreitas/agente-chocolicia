@@ -5,6 +5,7 @@ deduplicação e confirmação visual Gemini. Nunca altera título, texto ou slu
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import logging
 import os
@@ -550,7 +551,24 @@ def _install_vision_rate_limit() -> None:
 
 
 def main() -> int:
-    token = os.getenv("RECIPES_AGENT_TOKEN", "").strip()
+    parser = argparse.ArgumentParser(description="Corrige capas antigas publicadas da Chocolícia.")
+    parser.add_argument(
+        "--tips-only",
+        action="store_true",
+        help="Migra somente as três capas de dicas; não altera capas de receitas.",
+    )
+    args = parser.parse_args()
+    token = next((
+        os.getenv(key, "").strip()
+        for key in (
+            "RECIPES_AGENT_TOKEN",
+            "SITE_TOKEN_PUBLISH_PROD",
+            "SITE_TOKEN_PUBLISH",
+            "SITE_TOKEN_DRAFT_PROD",
+            "SITE_TOKEN_DRAFT",
+        )
+        if os.getenv(key, "").strip()
+    ), "")
     if not token:
         raise RuntimeError("RECIPES_AGENT_TOKEN ausente")
     if os.getenv("SITE_BASE_URL", BASE_URL).rstrip("/") != BASE_URL:
@@ -574,13 +592,14 @@ def main() -> int:
         # as dicas serão carregadas e adicionadas antes de selecionar qualquer capa.
         recent_hashes.update(getattr(used, "_hashes", set()))
         failures = []
-        for slug, spec in RECIPES_TO_REPAIR.items():
-            try:
-                recent_urls.append(_repair_recipe(client, token, selector, used, slug, spec))
-            except Exception as exc:
-                failures.append(f"receita:{slug}:{type(exc).__name__}")
-                log.exception("Falha ao corrigir receita %s: %s", slug, type(exc).__name__)
-        recent_hashes.update(getattr(used, "_hashes", set()))
+        if not args.tips_only:
+            for slug, spec in RECIPES_TO_REPAIR.items():
+                try:
+                    recent_urls.append(_repair_recipe(client, token, selector, used, slug, spec))
+                except Exception as exc:
+                    failures.append(f"receita:{slug}:{type(exc).__name__}")
+                    log.exception("Falha ao corrigir receita %s: %s", slug, type(exc).__name__)
+            recent_hashes.update(getattr(used, "_hashes", set()))
         try:
             _repair_tips(client, token, recent_urls, recent_hashes)
         except Exception as exc:
