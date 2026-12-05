@@ -29,17 +29,40 @@ logger = logging.getLogger("rodar_conteudo")
 
 
 def _json_da_resposta(texto: str) -> dict:
+    """Extrai um objeto JSON e recupera erros de sintaxe comuns produzidos por LLMs."""
     texto = texto.strip()
     texto = re.sub(r"^\x60{3}(?:json)?\s*", "", texto, flags=re.IGNORECASE)
     texto = re.sub(r"\s*\x60{3}$", "", texto)
     inicio, fim = texto.find("{"), texto.rfind("}")
     if inicio < 0 or fim < inicio:
         raise ValueError("O modelo não retornou um objeto JSON.")
-    dados = json.loads(texto[inicio:fim + 1])
+
+    trecho = texto[inicio:fim + 1]
+    try:
+        dados = json.loads(trecho)
+    except json.JSONDecodeError as erro_original:
+        # Respostas de LLM podem conter aspas não escapadas, vírgulas finais
+        # ou quebras de linha dentro de strings. Recupera apenas a sintaxe;
+        # a validação do contrato continua sendo feita por build_payload.
+        try:
+            from json_repair import repair_json
+
+            dados = repair_json(trecho, return_objects=True)
+        except Exception as erro_reparo:
+            raise ValueError(
+                "O modelo retornou JSON inválido e a recuperação automática falhou: "
+                f"{erro_original.msg} (linha {erro_original.lineno}, coluna {erro_original.colno})."
+            ) from erro_reparo
+        logger.warning(
+            "JSON da IA recuperado automaticamente após erro de sintaxe "
+            "(linha %s, coluna %s).",
+            erro_original.lineno,
+            erro_original.colno,
+        )
+
     if not isinstance(dados, dict):
         raise ValueError("A resposta do modelo precisa ser um objeto JSON.")
     return dados
-
 
 def _listar_receitas_recentes(base_url: str) -> list[dict]:
     """Consulta o histórico público; sem histórico verificável, bloqueia a publicação para evitar duplicação."""
