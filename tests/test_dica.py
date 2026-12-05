@@ -253,6 +253,48 @@ class DicaFlowTests(unittest.TestCase):
         self.assertTrue(any("passion fruit" in consulta for consulta in consultas))
         self.assertFalse(any("thermometer" in consulta for consulta in consultas))
 
+    def test_historico_privado_recupera_topico_hash_e_angulo_editorial(self):
+        resposta = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"items": [
+                {
+                    "slug": "ultima-dica",
+                    "title": "Como organizar a bancada de confeitaria",
+                    "excerpt": "Organização de bancada para começar a produção.",
+                    "content": "Separe os utensílios e ingredientes antes de iniciar a produção.",
+                    "topicSlug": "equipamentos-uso",
+                    "coverImageUrl": "https://images.pexels.com/cover.jpg",
+                    "coverImageSha256": "e" * 64,
+                    "editorialAngle": "como organizar a bancada antes da produção",
+                },
+                {
+                    "slug": "outra-dica",
+                    "title": "Higienização correta da cozinha",
+                    "topicSlug": "preparo",
+                    "coverImageUrl": "https://images.pexels.com/cover-2.jpg",
+                    "coverImageSha256": "f" * 64,
+                    "editorialAngle": "higienização entre preparos",
+                },
+            ]},
+        )
+        with patch.object(gerar_dica.httpx, "get", return_value=resposta) as get:
+            historico = gerar_dica._listar_dicas_recentes(
+                "https://site.example", limite=30, token="agent-secret",
+            )
+
+        args, kwargs = get.call_args
+        self.assertEqual(args[0], "https://site.example/api/tips/agent/history?limit=30")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer agent-secret")
+        self.assertEqual(historico[0]["topic_slug"], "equipamentos-uso")
+        self.assertEqual(historico[0]["image_sha256"], "e" * 64)
+        self.assertEqual(historico[0]["angle"], "como organizar a bancada antes da produção")
+        topico = gerar_dica.escolher_topico(
+            "automatico",
+            rng=SimpleNamespace(choice=lambda opcoes: opcoes[0]),
+            topicos_recentes=[item["topic_slug"] for item in historico] + ["equipamentos-uso"],
+        )
+        self.assertNotEqual(topico, "equipamentos-uso")
+
     def test_historico_sem_titulo_nao_quebra_e_preserva_metadados(self):
         self.history.stop()
         resposta = SimpleNamespace(
