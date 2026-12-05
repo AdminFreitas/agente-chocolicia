@@ -378,8 +378,8 @@ def main() -> int:
         raise RuntimeError("RECIPES_AGENT_TOKEN ausente")
     if os.getenv("SITE_BASE_URL", BASE_URL).rstrip("/") != BASE_URL:
         raise RuntimeError("A correção aceita somente Production: https://www.chocolicia.site")
-    if not any(os.getenv(key, "").strip() for key in ("GEMINI_API_KEY", "GROQ_API_KEY")):
-        raise RuntimeError("Configure GEMINI_API_KEY ou GROQ_API_KEY para a validação visual.")
+    if not any(os.getenv(key, "").strip() for key in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY")):
+        raise RuntimeError("Configure GEMINI_API_KEY, GROQ_API_KEY ou OPENROUTER_API_KEY para a validação visual.")
     for key in ("PIXABAY_API_KEY", "PEXELS_API_KEY"):
         if not os.getenv(key, "").strip():
             raise RuntimeError(f"{key} ausente")
