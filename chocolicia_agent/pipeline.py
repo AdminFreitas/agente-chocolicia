@@ -19,6 +19,14 @@ from .site_client import SiteClient, stable_idempotency_key
 
 ROOT=Path(__file__).resolve().parents[1]
 OUTPUT=ROOT/"output"
+TIP_TOPIC_POOL={
+ "preparo":["como organizar a bancada antes de iniciar a produção","mise en place para produzir doces com menos erros","como organizar utensílios de confeitaria por etapa"],
+ "montagem-e-apresentacao":["como montar caixas presenteáveis para encomendas","como proteger doces delicados durante o transporte","como fotografar doces usando luz natural"],
+ "ornamentacao":["decoração simples com bicos de confeitar","como fazer acabamento uniforme em bolos e tortas","como escolher cores para uma vitrine de confeitaria"],
+ "equipamentos-uso":["como usar batedeira planetária sem sobrecarregar o motor","quando usar globo, pá ou gancho na batedeira","como conservar espátulas e utensílios de confeitaria"],
+ "equipamentos-compra":["como escolher uma batedeira para o volume de produção","utensílios essenciais para começar na confeitaria","como escolher formas pelo tamanho e volume de produção"],
+ "negocios":["produtos de confeitaria para vender no Natal","como montar um cardápio sazonal para festas de dezembro","como calcular o preço de venda de doces","como planejar combos e caixas de presente para encomendas"],
+}
 
 
 def _research(topic: str, *, required: bool) -> list[dict[str, str]]:
@@ -68,7 +76,7 @@ def _slug(text: str) -> str:
     return value[:170].strip("-")
 
 
-def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,Any], model: dict[str,str]) -> dict[str,Any]:
+def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,Any], model: dict[str,str], editorial_topic: str="") -> dict[str,Any]:
     title=str(content.get("title","")).strip()
     if not title: raise ContractError("Modelo não retornou título.")
     cover_url, cover_b64, cover_alt, cover_meta, mime=find_cover(title,kind)
@@ -81,7 +89,7 @@ def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,An
     cover_meta["verifiedFile"]=cover_meta["verifiedFile"]
     cover_meta["visualValidation"]=cover_meta["visualValidation"]
     generation_meta={"editorial":{"automated_validation":"passed","publication_mode":"automatic",
-        "generated_at":datetime.now(timezone.utc).isoformat(),"topic":topic},
+        "generated_at":datetime.now(timezone.utc).isoformat(),"topic":editorial_topic or topic},
         "cover":{k:v for k,v in cover_meta.items() if k not in {"image_url","page_url","license_url","attribution","width","height","title"}}}
     if kind=="receita":
         category=content.get("category")
@@ -111,7 +119,7 @@ def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,An
     return payload
 
 
-def run(kind: str, topic: str="automatico", subcategory: str="") -> dict[str,Any]:
+def run(kind: str, topic: str="automatico", subcategory: str="", editorial_topic: str="") -> dict[str,Any]:
     if kind not in {"receita","dica"}: raise ValueError("Tipo inválido.")
     if os.getenv("AGENT_ENABLED","true").lower() not in {"1","true","yes"}:
         raise RuntimeError("AGENT_ENABLED não está habilitado.")
@@ -119,22 +127,27 @@ def run(kind: str, topic: str="automatico", subcategory: str="") -> dict[str,Any
         raise RuntimeError("Esta versão foi configurada apenas para publicação real em Production.")
     selected=topic.strip() or "automatico"
     if kind=="dica":
-        allowed={"preparo","montagem-e-apresentacao","ornamentacao","equipamentos-uso","equipamentos-compra","negocios"}
+        allowed=set(TIP_TOPIC_POOL)
         if selected=="automatico":
             selected=sorted(allowed)[datetime.now(timezone.utc).timetuple().tm_yday % len(allowed)]
         if selected not in allowed: raise ValueError("Assunto de dica inválido.")
+        if not editorial_topic or editorial_topic.strip().lower()=="automatico":
+            topics=TIP_TOPIC_POOL[selected]
+            editorial_topic=topics[datetime.now(timezone.utc).timetuple().tm_yday % len(topics)]
+        editorial_topic=editorial_topic.strip()
     elif selected=="automatico":
         month=datetime.now(timezone.utc).month
         selected=("receita de Natal para confeitaria" if month==12 else
                   "sobremesa de verão para confeitaria" if month in (1,2) else
                   "receita especial de confeitaria" )
-    research=_research(selected,required=_is_sensitive(selected))
-    prompt=_json_prompt(kind,selected,research,subcategory)
+    editorial_topic=editorial_topic or selected
+    research=_research(editorial_topic,required=_is_sensitive(editorial_topic))
+    prompt=_json_prompt(kind,editorial_topic,research,subcategory)
     generated,model=generate_json(prompt)
     generated_text=json.dumps(generated,ensure_ascii=False)
     if _is_sensitive(generated_text) and not research:
-        research=_research(selected + " segurança alimentar conservação e higiene",required=True)
-        prompt=_json_prompt(kind,selected,research,subcategory)
+        research=_research(editorial_topic + " segurança alimentar conservação e higiene",required=True)
+        prompt=_json_prompt(kind,editorial_topic,research,subcategory)
         generated,model=generate_json(prompt)
         generated_text=json.dumps(generated,ensure_ascii=False)
     if _is_sensitive(generated_text):
@@ -145,7 +158,7 @@ def run(kind: str, topic: str="automatico", subcategory: str="") -> dict[str,Any
             text_to_check=json.dumps({k:generated.get(k) for k in ("storageNotes","tips","faq")},ensure_ascii=False)
         if not any(url in text_to_check for url in source_urls):
             raise RuntimeError("O conteúdo técnico não citou nenhuma das fontes confiáveis pesquisadas; publicação bloqueada.")
-    payload=_build_payload(kind,selected,subcategory,generated,model)
+    payload=_build_payload(kind,selected,subcategory,generated,model,editorial_topic)
     client=SiteClient()
     response=client.publish_recipe(payload) if kind=="receita" else client.publish_tip(payload)
     data=response["data"]
@@ -169,7 +182,8 @@ def main() -> int:
     parser.add_argument("--subcategoria",default="")
     args=parser.parse_args()
     try:
-        run(args.tipo,args.tema if args.tipo=="receita" else args.assunto,args.subcategoria)
+        run(args.tipo,args.tema if args.tipo=="receita" else args.assunto,args.subcategoria,
+            editorial_topic=args.tema if args.tipo=="dica" else "")
         return 0
     except Exception as exc:
         print(f"FALHA: {type(exc).__name__}: {exc}",file=sys.stderr)
