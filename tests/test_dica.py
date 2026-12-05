@@ -339,6 +339,19 @@ class DicaFlowTests(unittest.TestCase):
             )
 
 
+    def test_brownie_nao_comprova_foto_de_bolo_de_chocolate(self):
+        from scripts import repair_published_covers as repair
+
+        self.assertFalse(repair._chocolate_cake_description_is_specific(
+            "Fatia de brownie de chocolate com calda e sorvete."
+        ))
+        self.assertFalse(repair._chocolate_cake_description_is_specific(
+            "Brownie com textura de bolo e cobertura cremosa."
+        ))
+        self.assertTrue(repair._chocolate_cake_description_is_specific(
+            "Fatia de bolo fofo de chocolate com miolo aerado e ganache."
+        ))
+
     def test_mousse_generica_nao_comprova_mousse_de_maracuja(self):
         from scripts import repair_published_covers as repair
 
