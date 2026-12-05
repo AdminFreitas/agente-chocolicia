@@ -1,23 +1,12 @@
 name: Gerar dica (Chocolícia)
 
-# Disparo autonomo principal: GitHub Actions schedule, sem dependencia do Vercel Cron.
-# workflow_dispatch permanece disponivel para execucao manual e diagnostico.
-# Publicacao automatica diaria as 09:05 em America/Sao_Paulo.
 on:
   schedule:
-    - cron: "5 9 * * *"
-      timezone: "America/Sao_Paulo"
+    - cron: "5 12 * * *" # 09:05 America/Sao_Paulo
   workflow_dispatch:
     inputs:
-      origem:
-        description: "agendador pula a execução se já houve publicação hoje"
-        type: choice
-        options:
-          - manual
-          - agendador
-        default: manual
       assunto:
-        description: "Assunto da dica (automatico deixa o planejador escolher)"
+        description: "Slug de assunto; automatico alterna os temas"
         type: choice
         options:
           - automatico
@@ -33,122 +22,47 @@ permissions:
   contents: read
 
 concurrency:
-  group: agente-chocolicia-dicas
+  group: chocolicia-clean-tip
   cancel-in-progress: false
 
 jobs:
-  dica:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
+      AGENT_ENABLED: "true"
       TARGET: producao
       ASSUNTO: ${{ inputs.assunto || 'automatico' }}
-      CONTRACT_VERSION: "1"
-      AGENT_PHASE: "1"
       SITE_BASE_URL: https://www.chocolicia.site
-      SITE_BASE_URL_PROD: https://www.chocolicia.site
-      SITE_TOKEN_DRAFT_PROD: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      SITE_TOKEN_PUBLISH_PROD: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
+      RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Validar branch e credenciais de publicação
-        shell: bash
-        env:
-          SITE_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
-          GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_KEY: ${{ secrets.GROQ_API_KEY }}
-          OPENROUTER_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::Os workflows de produção só podem executar na branch main."
-            exit 1
-          fi
-          if [[ -z "$SITE_TOKEN" ]]; then
-            echo "::error::Secret RECIPES_AGENT_TOKEN ausente nos Secrets do repositório GitHub."
-            exit 1
-          fi
-          if [[ -z "$GEMINI_KEY" && -z "$GROQ_KEY" && -z "$OPENROUTER_KEY" ]]; then
-            echo "::error::Configure pelo menos um Secret de IA: GEMINI_API_KEY, GROQ_API_KEY ou OPENROUTER_API_KEY."
-            exit 1
-          fi
-
-      - name: Registrar contexto do agendamento
-        shell: bash
-        run: |
-          {
-            echo "## Geração automática de dica"
-            echo "- Evento: ${GITHUB_EVENT_NAME}"
-            echo "- Agendamento: diariamente às 09:05 America/Sao_Paulo"
-            echo "- Run ID: ${GITHUB_RUN_ID}"
-            echo "- Commit: ${GITHUB_SHA}"
-            echo "- Início (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Verificar se já houve publicação hoje
-        id: hoje
-        if: github.event_name == 'schedule' || inputs.origem == 'agendador'
-        run: python3 scripts/ja_publicado_hoje.py dica
-
-      - name: Setup Python
-        if: steps.hoje.outputs.pular != 'true'
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-
-      - name: Instalar dependências
-        if: steps.hoje.outputs.pular != 'true'
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Migrar capas antigas de dicas para Vercel Blob
-        if: steps.hoje.outputs.pular != 'true'
-        run: python scripts/repair_published_covers.py --tips-only
-
-      - name: Gerar e publicar dica em Production
-        if: steps.hoje.outputs.pular != 'true'
-        env:
-          SITE_BASE_URL: https://www.chocolicia.site
-          SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
-          SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
-        run: python -m pipeline.gerar_dica --assunto "${ASSUNTO}" --target producao --publish
-
-      - name: Resumo da execução
-        if: always()
+          cache: pip
+          cache-dependency-path: requirements-clean.txt
+      - name: Validar credenciais
         shell: bash
         run: |
-          {
-            echo "## Resultado da execução de dica"
-            echo "- Evento: ${GITHUB_EVENT_NAME}"
-            echo "- Agendamento: diariamente às 09:05 America/Sao_Paulo"
-            echo "- Conclusão do job: ${{ job.status }}"
-            echo "- Run ID: ${GITHUB_RUN_ID}"
-            echo "- Commit: ${GITHUB_SHA}"
-            echo "- Finalizada (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ -f output/resumo-execucao.md ]; then
-            tee -a "$GITHUB_STEP_SUMMARY" < output/resumo-execucao.md
-          else
-            echo "O pipeline não produziu resumo de execução." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Arquivar resumo da execução
-        if: always() && steps.hoje.outputs.pular != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: resumo-dica-${{ github.run_id }}
-          path: output/resumo-execucao.md
-          if-no-files-found: warn
-          retention-days: 30
+          test -n "$RECIPES_AGENT_TOKEN" || { echo "::error::RECIPES_AGENT_TOKEN ausente"; exit 1; }
+          test -n "$PIXABAY_API_KEY$PEXELS_API_KEY" || { echo "::error::Configure PIXABAY_API_KEY ou PEXELS_API_KEY"; exit 1; }
+          test -n "$GEMINI_API_KEY$GROQ_API_KEY$OPENROUTER_API_KEY" || { echo "::error::Nenhum provedor de IA configurado"; exit 1; }
+      - name: Instalar núcleo novo
+        run: python -m pip install --upgrade pip && pip install -r requirements-clean.txt
+      - name: Gerar e publicar dica
+        run: python rodar_novo_agente.py --tipo dica --assunto "$ASSUNTO"
+      - name: Registrar resultado
+        if: always()
+        run: |
+          echo "Workflow: dica" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "output/$GITHUB_RUN_ID-dica.json" ]; then cat "output/$GITHUB_RUN_ID-dica.json" >> "$GITHUB_STEP_SUMMARY"; fi
