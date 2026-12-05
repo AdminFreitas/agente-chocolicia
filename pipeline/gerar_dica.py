@@ -146,9 +146,28 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
             item=row.get("tip") if isinstance(row.get("tip"),dict) else row
             title=str(item.get("title") or "").strip()
             if title:
-                result.append({"title":title,"slug":str(item.get("slug") or ""),
-                    "topic_slug":str(row.get("topicSlug") or ""),
-                    "image_url":str(item.get("coverImageUrl") or "")})
+                generation_meta = item.get("generationMeta") or item.get("generation_meta") or {}
+            if not isinstance(generation_meta, dict):
+                generation_meta = {}
+            cover_meta = generation_meta.get("cover") or {}
+            if not isinstance(cover_meta, dict):
+                cover_meta = {}
+            verified_file = cover_meta.get("verifiedFile") or {}
+            if not isinstance(verified_file, dict):
+                verified_file = {}
+            topic_slug = (
+                item.get("topicSlug") or item.get("topic_slug")
+                or item.get("agentTopicSlug") or item.get("agent_topic_slug")
+                or generation_meta.get("topic_slug")
+                or row.get("topicSlug") or row.get("topic_slug") or ""
+            )
+            result.append({
+                "title": title,
+                "slug": str(item.get("slug") or ""),
+                "topic_slug": str(topic_slug),
+                "image_url": str(item.get("coverImageUrl") or item.get("cover_image_url") or ""),
+                "image_sha256": str(verified_file.get("sha256") or ""),
+            })
         return result
     except Exception as exc:
         raise DicaInvalida("Não foi possível ler o histórico de dicas; publicação interrompida para evitar repetição. "+type(exc).__name__) from exc
@@ -161,11 +180,18 @@ def _consultas_imagem_dica(titulo: str) -> list[str]:
         ("mousse","mousse dessert"),("maracuja","passion fruit"),
         ("batedeira planetaria","stand mixer baking"),("batedeira","electric mixer baking"),
         ("mixer","hand blender pastry kitchen"),("higienizacao","cleaning sanitizing pastry kitchen"),
+        ("higiene","clean hygienic pastry kitchen workstation"),("organizar","organized professional pastry kitchen workstation"),
         ("organizacao","organized pastry kitchen workstation"),("mise en place","pastry chef mise en place ingredients"),
+        ("batedor","stand mixer whisk paddle dough hook attachments"),("balanca","digital kitchen scale weighing ingredients"),
         ("precificacao","bakery pricing cost calculation"),("preco de venda","bakery pricing cost calculation"),
+        ("margem","bakery profit margin costing worksheet"),("custo","bakery ingredient costing calculator"),
         ("natal","christmas confectionery gift boxes"),("fim do ano","christmas dessert confectionery display"),
-        ("embalagem","pastry dessert packaging gift box"),("estoque","pastry kitchen ingredient storage"),
-        ("limpeza","clean pastry kitchen equipment"),("termometro","digital kitchen thermometer baking"),
+        ("venda","bakery seasonal product display gift assortment"),("embalagem","pastry dessert packaging gift box"),
+        ("estoque","pastry kitchen ingredient storage containers"),("armazenar","pastry ingredient storage airtight containers"),
+        ("geladeira","commercial pastry kitchen refrigerator organized"),("freezer","commercial bakery freezer storage"),
+        ("validade","food date labels ingredient storage kitchen"),("conservacao","bakery equipment care maintenance"),
+        ("manutencao","bakery mixer appliance maintenance cleaning"),("limpeza","clean pastry kitchen equipment"),
+        ("termometro","digital kitchen thermometer baking"),
     ]
     translated=[en for term,en in mapping if term in normalized]
     if translated: queries.append(" ".join(translated))
@@ -201,7 +227,10 @@ def _validar_arquivo_capa(url: str, provedor) -> dict:
     }
 
 
-def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | None = None) -> dict:
+def _cover_image_data(
+    titulo: str, topico: str, imagens_recentes: list[str] | None = None,
+    hashes_recentes: list[str] | None = None,
+) -> dict:
     """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
     bruto = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
     if bruto:
@@ -252,6 +281,7 @@ def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | No
         }
     queries = _consultas_imagem_dica(titulo)
     imagens_recentes = set(imagens_recentes or [])
+    hashes_recentes = set(hashes_recentes or [])
     provedores = (PixabayProvider(), PexelsProvider())
     falhas: list[str] = []
     verificacoes_visuais = 0
@@ -284,6 +314,9 @@ def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | No
                     baixada=baixar_imagem_em_memoria(candidata.original_image_url,hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
                     if baixada.largura<1280 or baixada.altura<=0 or baixada.largura<baixada.altura:
                         raise DicaInvalida("arquivo sem dimensão horizontal adequada")
+                    if baixada.sha256 in hashes_recentes:
+                        falhas.append(f"{provedor.name}: arquivo idêntico a uma capa já publicada")
+                        continue
                     verificacoes_visuais += 1
                     aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,titulo)
                     if not aprovada:
@@ -308,7 +341,10 @@ def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | No
     )
 
 
-def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: str, imagens_recentes: list[str] | None = None) -> dict:
+def montar_payload(
+    dados: dict, topico: str, meta: dict, status: str, run_id: str,
+    imagens_recentes: list[str] | None = None, hashes_recentes: list[str] | None = None,
+) -> dict:
     titulo = dados["titulo"].strip()
     corpo = dados["corpo"].strip()
     resumo_bruto = (dados.get("excerpt") or "").strip()
@@ -318,7 +354,7 @@ def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: st
     if len(resumo) < 120:
         raise DicaInvalida("O resumo para SEO precisa ter entre 120 e 160 caracteres.")
 
-    capa = _cover_image_data(titulo, topico, imagens_recentes)
+    capa = _cover_image_data(titulo, topico, imagens_recentes, hashes_recentes)
     palavra_chave = " ".join(titulo.split()[:5]).strip(".,:;!?").lower()
     payload = {
         "title": titulo,
@@ -405,15 +441,25 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     titulos_recentes=[item["title"] for item in recentes]
     topicos_recentes=[item["topic_slug"] for item in recentes]
     imagens_recentes=[item["image_url"] for item in recentes if item.get("image_url")]
+    hashes_recentes=[item["image_sha256"] for item in recentes if item.get("image_sha256")]
     topico=escolher_topico(assunto,topicos_recentes=topicos_recentes)
     angulo=random.choice(TOPICOS[topico][1])
     resposta=llm_service.gerar_texto_com_metadados("criacao",montar_prompt(topico,angulo,titulos_recentes))
     dados=llm_service.parsear_resposta_padrao(resposta["texto"])
+    titulo_normalizado=unicodedata.normalize("NFKD", dados.get("titulo", "").lower()).encode("ascii","ignore").decode("ascii")
+    historico_normalizado=" ".join(unicodedata.normalize("NFKD", titulo.lower()).encode("ascii","ignore").decode("ascii") for titulo in titulos_recentes[:12])
+    if any(termo in titulo_normalizado and termo in historico_normalizado for termo in ("termometro", "temperagem", "temperar chocolate")):
+        raise DicaInvalida("Pauta repetida: o agente tentou publicar novamente sobre termômetro/temperagem. A publicação foi bloqueada.")
+    if any(termo in titulo_normalizado for termo in ("termometro", "temperagem")) and not any(termo in unicodedata.normalize("NFKD", angulo.lower()).encode("ascii","ignore").decode("ascii") for termo in ("termometro", "temperagem")):
+        raise DicaInvalida("O título gerado não corresponde à pauta selecionada; publicação bloqueada.")
     run_id=os.getenv("GITHUB_RUN_ID","").strip() or str(uuid4())
     phase=int(os.getenv("AGENT_PHASE","0"))
     # Publicação autônoma: o mesmo agente gera, valida regras determinísticas e publica.
     # Não há revisão humana nem segunda chamada de modelo.
-    payload = montar_payload(dados, topico, resposta, "published" if publish else "draft", run_id, imagens_recentes)
+    payload = montar_payload(
+        dados, topico, resposta, "published" if publish else "draft", run_id,
+        imagens_recentes, hashes_recentes,
+    )
     validar_payload(payload)
     payload["generationMeta"]["editorial"]["automated_validation"] = "passed"
     payload["generationMeta"]["editorial"]["publication_mode"] = "automatic"
