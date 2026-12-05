@@ -61,11 +61,25 @@ def validate_recipe(payload: dict[str, Any]) -> None:
         raise ContractError("Texto alternativo da capa muito curto.")
     meta = payload["generationMeta"]
     cover = meta.get("cover", {}) if isinstance(meta, dict) else {}
-    for field in ("provider", "sourcePageUrl", "licenseUrl", "author", "license", "attributionText"):
+    for field in ("provider", "sourceImageUrl", "sourcePageUrl", "licenseUrl", "author", "license", "attributionText"):
         if not cover.get(field):
             raise ContractError(f"Metadado de imagem ausente: cover.{field}.")
+    provider = str(cover["provider"]).lower()
+    if provider not in {"pixabay", "pexels"}:
+        raise ContractError("Provedor de imagem não permitido pelo núcleo novo.")
+    if cover["sourceImageUrl"] != payload["coverImageUrl"]:
+        raise ContractError("A URL da capa não corresponde à origem registrada.")
     _https(cover.get("sourcePageUrl"), "cover.sourcePageUrl")
     _https(cover.get("licenseUrl"), "cover.licenseUrl")
+    _https(cover.get("sourceImageUrl"), "cover.sourceImageUrl")
+    page_host = "pexels.com" if provider == "pexels" else "pixabay.com"
+    image_host = "images.pexels.com" if provider == "pexels" else "cdn.pixabay.com"
+    from urllib.parse import urlparse
+    if not (urlparse(cover["sourcePageUrl"]).hostname == page_host or urlparse(cover["sourcePageUrl"]).hostname.endswith("." + page_host)):
+        raise ContractError("Página de origem não corresponde ao provedor.")
+    if not (urlparse(cover["sourceImageUrl"]).hostname == image_host or urlparse(cover["sourceImageUrl"]).hostname.endswith("." + image_host)):
+        if provider != "pixabay" or urlparse(cover["sourceImageUrl"]).hostname != "pixabay.com":
+            raise ContractError("Arquivo de imagem não corresponde ao provedor.")
     verified = cover.get("verifiedFile", {})
     visual = cover.get("visualValidation", {})
     if verified.get("mime") != "image/webp" or int(verified.get("width", 0)) < 1280:
