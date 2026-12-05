@@ -317,12 +317,12 @@ def _cover_image_data(
                 falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
                 continue
             try:
-                candidatas=provedor.search(query=query,limit=12,min_width=1280,lang="en")
+                candidatas=provedor.search(query=query,limit=6,min_width=1280,lang="en")
             except Exception as exc:
                 falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
                 continue
             for candidata in candidatas:
-                if verificacoes_visuais >= 12:
+                if verificacoes_visuais >= 24:
                     break
                 if candidata.provider != provedor.name or candidata.original_image_url in imagens_recentes:
                     continue
