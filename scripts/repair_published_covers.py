@@ -24,6 +24,7 @@ from agente_receitas.services.image_providers import (
     ImagensUsadasMemoria,
     PixabayProvider,
     PexelsProvider,
+    WikimediaProvider,
 )
 from pipeline.gerar_dica import _cover_image_data
 
@@ -251,7 +252,7 @@ def main() -> int:
 
     _install_vision_rate_limit()
     used = ImagensUsadasMemoria()
-    selector = ImageSelector(providers=[PexelsProvider(), PixabayProvider()])
+    selector = ImageSelector(providers=[WikimediaProvider(), PexelsProvider(), PixabayProvider()])
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
         failures = []
