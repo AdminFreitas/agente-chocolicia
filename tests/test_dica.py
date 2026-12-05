@@ -256,6 +256,47 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(capa["provenance"]["provider"], "pexels")
         self.assertEqual(capa["provenance"]["author"], "Autora Pexels")
 
+    def test_fallback_usa_openverse_apos_pixabay_e_pexels_sem_candidatas(self):
+        candidata = StandardImageResult(
+            provider="openverse",
+            provider_image_id="openverse-123",
+            title="Bancada de confeitaria organizada",
+            original_image_url="https://cdn.example.org/pastry-workbench.webp",
+            original_page_url="https://example.org/photos/pastry-workbench",
+            photographer="Autora Exemplo",
+            photographer_url="https://example.org/authors/autora",
+            license="CC BY 4.0",
+            license_url="https://creativecommons.org/licenses/by/4.0/",
+            attribution_text="Foto de Autora Exemplo sob CC BY 4.0",
+            width=1920,
+            height=1280,
+        )
+        with patch.dict(os.environ, {"CHOCOLICIA_COVER_JSON": ""}, clear=False):
+            with patch.object(gerar_dica.PixabayProvider, "is_available", return_value=False):
+                with patch.object(gerar_dica.PexelsProvider, "is_available", return_value=False):
+                    with patch.object(gerar_dica.OpenverseProvider, "is_available", return_value=True):
+                        with patch.object(gerar_dica.OpenverseProvider, "search", return_value=[candidata]):
+                            with patch.object(gerar_dica.WikimediaProvider, "is_available", return_value=False):
+                                with patch.object(
+                                    gerar_dica, "baixar_imagem_em_memoria",
+                                    return_value=SimpleNamespace(
+                                        largura=1920, altura=1280, mime="image/jpeg",
+                                        sha256="c" * 64, conteudo=b"imagem-openverse",
+                                    ),
+                                ) as baixar:
+                                    with patch.object(
+                                        gerar_dica, "verificar_correspondencia_visual",
+                                        return_value=(True, {"match": True, "confidence": 0.96, "description": "Bancada organizada"}),
+                                    ):
+                                        capa = gerar_dica._cover_image_data(
+                                            "Como organizar a bancada", "preparo",
+                                            contexto_visual="Organização de bancada de confeitaria e utensílios.",
+                                        )
+        self.assertEqual(capa["provenance"]["provider"], "openverse")
+        self.assertEqual(capa["provenance"]["license"], "CC BY 4.0")
+        self.assertTrue(capa["image_data_base64"])
+        self.assertIsNone(baixar.call_args.kwargs["hosts_permitidos"])
+
     def test_rotacao_automatica_evitaria_categoria_publicada_nas_tres_ultimas(self):
         rng = SimpleNamespace(choice=lambda opcoes: opcoes[0])
         topico = gerar_dica.escolher_topico(
