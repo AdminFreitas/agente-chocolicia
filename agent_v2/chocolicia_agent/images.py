@@ -10,6 +10,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from .llm import parse_json_object
+from .retry import retry_call
 from .settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -96,13 +97,17 @@ def _verify_visual(settings: Settings, image_webp: bytes, title: str, timeout: f
         }],
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
     }
-    response = httpx.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-        params={"key": settings.gemini_api_key},
-        json=body,
-        timeout=timeout,
-    )
-    response.raise_for_status()
+    def send() -> httpx.Response:
+        result = httpx.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + settings.gemini_model + ":generateContent",
+            params={"key": settings.gemini_api_key},
+            json=body,
+            timeout=timeout,
+        )
+        result.raise_for_status()
+        return result
+
+    response = retry_call(send, attempts=3)
     data = response.json()
     parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
     raw = "\n".join(part.get("text", "") for part in parts)
