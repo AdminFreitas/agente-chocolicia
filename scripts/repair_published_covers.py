@@ -145,6 +145,7 @@ def _repair_recipe(
             "sha256": meta["sha256"],
         },
         "vision": meta.get("visao", ""),
+        **({"derivativeLicense": result.cover["license"]} if "sa" in str(result.cover.get("license", "")).lower() else {}),
     }
     alt = str(meta.get("visao") or f"Fotografia de {spec['expected']}")
     payload = {
