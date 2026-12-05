@@ -9,6 +9,7 @@ import base64
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +33,9 @@ RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
         "expected": "mousse de maracujá",
         "terms": [
-            "passion fruit mousse dessert in glass cup",
-            "mousse de maracuja sobremesa em taca",
-            "passion fruit mousse with seeds",
+            "mousse de maracuja Brazilian passion fruit dessert",
+            "Brazilian passion fruit mousse in glass bowl with seeds",
+            "mousse de maracuja sobremesa cremosa em taca",
         ],
     },
     "bolo-de-chocolate-classico": {
@@ -210,6 +211,34 @@ def _repair_tips(client: httpx.Client, token: str, recent_image_urls: list[str])
         log.info("Capa corrigida: dica %s -> %s", slug, response.status_code)
 
 
+_LAST_VISION_CALL = 0.0
+
+
+def _install_vision_rate_limit() -> None:
+    """Respeita a cota de visão do Gemini durante a correção em lote."""
+    global _LAST_VISION_CALL
+    import services.image_providers.vision as vision_module
+    import pipeline.gerar_dica as tips_module
+
+    original = vision_module.verificar_correspondencia_visual
+
+    def paced(image: bytes, mime: str, subject: str):
+        global _LAST_VISION_CALL
+        elapsed = time.monotonic() - _LAST_VISION_CALL
+        if _LAST_VISION_CALL and elapsed < 16:
+            time.sleep(16 - elapsed)
+        _LAST_VISION_CALL = time.monotonic()
+        approved, details = original(image, mime, subject)
+        if not approved and "ClientError" in str(details.get("reason", "")):
+            time.sleep(30)
+            approved, details = original(image, mime, subject)
+            _LAST_VISION_CALL = time.monotonic()
+        return approved, details
+
+    vision_module.verificar_correspondencia_visual = paced
+    tips_module.verificar_correspondencia_visual = paced
+
+
 def main() -> int:
     token = os.getenv("RECIPES_AGENT_TOKEN", "").strip()
     if not token:
@@ -220,17 +249,26 @@ def main() -> int:
         if not os.getenv(key, "").strip():
             raise RuntimeError(f"{key} ausente")
 
+    _install_vision_rate_limit()
     used = ImagensUsadasMemoria()
     selector = ImageSelector(providers=[PexelsProvider(), PixabayProvider()])
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
+        failures = []
         for slug, spec in RECIPES_TO_REPAIR.items():
             try:
                 recent_urls.append(_repair_recipe(client, token, selector, used, slug, spec))
             except Exception as exc:
+                failures.append(f"receita:{slug}:{type(exc).__name__}")
                 log.exception("Falha ao corrigir receita %s: %s", slug, type(exc).__name__)
-                raise
-        _repair_tips(client, token, recent_urls)
+        try:
+            _repair_tips(client, token, recent_urls)
+        except Exception as exc:
+            failures.append(f"dicas:{type(exc).__name__}")
+            log.exception("Falha ao corrigir capas de dicas: %s", type(exc).__name__)
+    if failures:
+        log.error("Correção parcial; alvos sem capa substituída: %s", failures)
+        return 1
     log.info("Correção das capas selecionadas concluída.")
     return 0
 
