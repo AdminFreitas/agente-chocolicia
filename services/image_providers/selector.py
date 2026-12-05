@@ -146,7 +146,7 @@ class ImageSelector:
                         ),
                     }
                     for candidata in validos[:8]:
-                        if verificacoes_visuais >= 8:
+                        if verificacoes_visuais >= 20:
                             break
                         hosts = hosts_por_provedor.get(candidata.provider, ())
                         if not hosts:
