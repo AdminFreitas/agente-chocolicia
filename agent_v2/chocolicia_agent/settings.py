@@ -20,6 +20,9 @@ class Settings:
     pexels_api_key: str
     pixabay_api_key: str
     tavily_api_key: str
+    gemini_model: str = "gemini-2.5-flash"
+    groq_model: str = "llama-3.3-70b-versatile"
+    openrouter_model: str = "openrouter/free"
     request_timeout_seconds: float = 45.0
 
     @classmethod
@@ -56,4 +59,7 @@ class Settings:
             pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
             pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
             tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+            groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip(),
+            openrouter_model=os.getenv("OPENROUTER_MODEL", "openrouter/free").strip(),
         )
