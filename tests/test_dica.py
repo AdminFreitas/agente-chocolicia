@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pipeline import gerar_dica
+from scripts import repair_published_covers  # noqa: F401
 from agente_receitas.services.image_providers.base import StandardImageResult
 
 CORPO = """## Por que observar o ponto
@@ -66,6 +67,9 @@ class DicaFlowTests(unittest.TestCase):
         }, clear=False)
         self.env.start()
         self.addCleanup(self.env.stop)
+        self.history = patch.object(gerar_dica, "_listar_dicas_recentes", return_value=[])
+        self.history.start()
+        self.addCleanup(self.history.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.output = patch.object(gerar_dica, "OUTPUT_DIR", Path(self.tmp.name))
@@ -187,11 +191,15 @@ class DicaFlowTests(unittest.TestCase):
                             with patch.object(gerar_dica, "verificar_correspondencia_visual", return_value=(
                                 True, {"match": True, "confidence": 0.95, "description": "Chocolate preparado em bancada"}
                             )) as validar:
-                                capa = gerar_dica._cover_image_data("Como preparar chocolate", "preparo")
+                                capa = gerar_dica._cover_image_data(
+                                    "Como preparar chocolate", "preparo",
+                                    contexto_visual="Dica: organizar bancada e separar ingredientes e utensílios.",
+                                )
         self.assertEqual(capa["provenance"]["provider"], "pixabay")
         self.assertEqual(capa["provenance"]["author"], "Autora Teste")
         self.assertEqual(capa["provenance"]["license"], "Pixabay Content License")
         validar.assert_called_once()
+        self.assertIn("organizar bancada", validar.call_args.args[2])
         baixar.assert_called_once()
 
     def test_pixabay_com_arquivo_invalido_faz_fallback_para_pexels(self):
@@ -244,6 +252,42 @@ class DicaFlowTests(unittest.TestCase):
         self.assertIn("Mousse de maracujá aerada", consultas)
         self.assertTrue(any("passion fruit" in consulta for consulta in consultas))
         self.assertFalse(any("thermometer" in consulta for consulta in consultas))
+
+    def test_historico_sem_titulo_nao_quebra_e_preserva_metadados(self):
+        self.history.stop()
+        resposta = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"items": [{
+                "slug": "registro-sem-titulo",
+                "coverImageUrl": "https://images.pexels.com/old.jpg",
+                "generationMeta": {"cover": {"verifiedFile": {"sha256": "d" * 64}}},
+            }]},
+        )
+        with patch.object(gerar_dica.httpx, "get", return_value=resposta):
+            historico = gerar_dica._listar_dicas_recentes("https://site.example", limite=30)
+        self.assertEqual(len(historico), 1)
+        self.assertEqual(historico[0]["title"], "")
+        self.assertEqual(historico[0]["image_sha256"], "d" * 64)
+
+    def test_conteudo_semanticalmente_repetido_e_bloqueado(self):
+        anterior = "Organizar a bancada e separar ingredientes e utensílios antes da produção."
+        novo = {
+            "titulo": "Prepare a bancada antes de iniciar a confeitaria",
+            "corpo": "Organize a bancada e separe ingredientes, utensílios e recipientes antes de começar a produção. " * 12,
+        }
+        with self.assertRaises(gerar_dica.DicaInvalida):
+            gerar_dica._validar_novidade_editorial(
+                novo, "preparo", "como organizar a bancada antes de começar a produção",
+                ["Organizar a bancada e separar ingredientes"],
+                [anterior],
+            )
+
+    def test_reparo_falha_se_uma_dica_obrigatoria_nao_existir(self):
+        with patch.object(repair_published_covers, "_json", return_value={"items": []}):
+            with self.assertRaisesRegex(RuntimeError, "Dicas obrigatórias ausentes"):
+                repair_published_covers._repair_tips(
+                    SimpleNamespace(get=lambda *args, **kwargs: None), "token", [], set(),
+                )
 
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):

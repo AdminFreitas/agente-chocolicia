@@ -27,12 +27,13 @@ from agente_receitas.services.image_providers import (
     WikimediaProvider,
 )
 from pipeline.gerar_dica import _cover_image_data
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 
 log = logging.getLogger("chocolicia.repair_covers")
 BASE_URL = "https://www.chocolicia.site"
 RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
-        "expected": "mousse de maracujá",
+        "expected": "mousse cremosa e aerada de maracujá, em taça ou recipiente, com aparência de sobremesa de maracujá; não bolo, torta ou sobremesa de chocolate",
         "terms": [
             "mousse de maracujá",
             "mousse de maracuja Brazilian passion fruit dessert",
@@ -41,7 +42,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-classico": {
-        "expected": "bolo de chocolate",
+        "expected": "bolo clássico de chocolate, com massa visivelmente de chocolate e cobertura ou ganache; não bolo de frutas ou bolo claro",
         "terms": [
             "classic chocolate cake slice chocolate frosting",
             "homemade chocolate cake with ganache",
@@ -49,7 +50,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-fofinho-com-calda-cremosa": {
-        "expected": "bolo de chocolate com calda",
+        "expected": "fatia ou bolo fofinho de chocolate com calda ou cobertura cremosa de chocolate claramente visível; não bolo seco sem calda ou bolo de outro sabor",
         "terms": [
             "fluffy chocolate cake slice with chocolate sauce",
             "soft chocolate cake glossy chocolate ganache",
@@ -57,7 +58,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "torta-de-limao-com-base-crocante-e-creme-suave": {
-        "expected": "torta de limão",
+        "expected": "torta de limão com base de massa e recheio cremoso amarelo de limão, podendo ter merengue; não torta de maçã ou torta de outra fruta",
         "terms": [
             "lemon meringue pie slice lemon curd",
             "lemon tart slice with creamy lemon filling",
@@ -79,6 +80,12 @@ def _json(response: httpx.Response) -> dict[str, Any]:
     return data
 
 
+def _hash_existing_image(url: str) -> str:
+    providers = (WikimediaProvider(), PexelsProvider(), PixabayProvider())
+    allowed_hosts = tuple({host for provider in providers for host in provider.IMAGE_HOSTS})
+    return baixar_imagem_em_memoria(url, hosts_permitidos=allowed_hosts).sha256
+
+
 def _register_existing_recipe_images(client: httpx.Client, token: str, used: ImagensUsadasMemoria) -> list[str]:
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     body = _json(client.get(f"{BASE_URL}/api/recipes?limit=24", headers=headers))
@@ -97,17 +104,22 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
             meta = recipe.get("generationMeta") or recipe.get("generation_meta") or {}
             cover = meta.get("cover") if isinstance(meta, dict) else None
             if not isinstance(cover, dict):
-                continue
-            storage = cover.get("storage") if isinstance(cover.get("storage"), dict) else {}
-            receipt = cover.get("verifiedFile") if isinstance(cover.get("verifiedFile"), dict) else {}
-            sha = str(receipt.get("sha256") or storage.get("sha256") or "")
-            source_url = str(cover.get("sourceImageUrl") or "")
+                cover = {}
+            listed = next((item for item in items if isinstance(item, dict) and str(item.get("slug") or "") == slug), {})
+            source_url = str(cover.get("sourceImageUrl") or listed.get("coverImageUrl") or listed.get("cover_image_url") or "")
             provider = str(cover.get("provider") or "")
             provider_id = str(cover.get("providerImageId") or "")
-            if sha and provider:
-                used.registrar(source_url, sha, provider, provider_id)
+            if not source_url:
+                raise RuntimeError("url_de_origem_da_capa_ausente")
+            # O site converte as capas de receitas para WebP antes de armazenar.
+            # Portanto, o SHA salvo no Blob não é comparável ao arquivo original;
+            # recalculamos o hash diretamente na URL de origem para deduplicar.
+            sha = _hash_existing_image(source_url)
+            used.registrar(source_url, sha, provider or "unknown", provider_id)
         except Exception as exc:
-            log.warning("Não foi possível carregar proveniência de %s (%s)", slug, type(exc).__name__)
+            raise RuntimeError(
+                f"Não foi possível verificar a imagem existente da receita {slug}: {type(exc).__name__}"
+            ) from exc
     return [str(row.get("coverImageUrl") or "") for row in items if isinstance(row, dict) and row.get("coverImageUrl")]
 
 
@@ -149,6 +161,15 @@ def _repair_recipe(
         **({"derivativeLicense": result.cover["license"]} if "sa" in str(result.cover.get("license", "")).lower() else {}),
     }
     alt = str(meta.get("visao") or f"Fotografia de {spec['expected']}")
+    before_detail = _json(client.get(
+        f"{BASE_URL}/api/recipes/{slug}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    ))
+    before_recipe = before_detail.get("recipe") if isinstance(before_detail.get("recipe"), dict) else before_detail
+    old_url = str(before_recipe.get("coverImageUrl") or before_recipe.get("cover_image_url") or "")
+    before_meta = before_recipe.get("generationMeta") or before_recipe.get("generation_meta") or {}
+    before_cover = before_meta.get("cover") if isinstance(before_meta, dict) else {}
+    old_source_url = str(before_cover.get("sourceImageUrl") or "") if isinstance(before_cover, dict) else ""
     payload = {
         "slug": slug,
         "sourceImageUrl": result.cover["sourceImageUrl"],
@@ -162,6 +183,25 @@ def _repair_recipe(
         json=payload,
     )
     response.raise_for_status()
+    after_detail = _json(client.get(
+        f"{BASE_URL}/api/recipes/{slug}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    ))
+    after_recipe = after_detail.get("recipe") if isinstance(after_detail.get("recipe"), dict) else after_detail
+    saved_url = str(after_recipe.get("coverImageUrl") or after_recipe.get("cover_image_url") or "")
+    saved_meta = after_recipe.get("generationMeta") or after_recipe.get("generation_meta") or {}
+    saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
+    saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
+    saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
+    saved_source_url = str(saved_cover.get("sourceImageUrl") or "") if isinstance(saved_cover, dict) else ""
+    if (
+        not saved_url or saved_url == old_url
+        or saved_source_url != result.cover["sourceImageUrl"]
+        or saved_hash != meta["sha256"]
+    ):
+        raise RuntimeError(
+            f"A API não confirmou a URL persistida, origem e SHA-256 novos para a capa da receita {slug}."
+        )
     used.registrar(
         result.cover["sourceImageUrl"], meta["sha256"],
         result.cover["provider"], meta.get("provider_image_id", ""),
@@ -170,28 +210,62 @@ def _repair_recipe(
     return result.cover["sourceImageUrl"]
 
 
-def _repair_tips(client: httpx.Client, token: str, recent_image_urls: list[str]) -> None:
-    rows = _json(client.get(f"{BASE_URL}/api/tips?limit=50")).get("items", [])
+def _repair_tips(
+    client: httpx.Client, token: str, recent_image_urls: list[str],
+    recent_image_hashes: set[str],
+) -> None:
+    rows = _json(client.get(
+        f"{BASE_URL}/api/tips?limit=50",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    )).get("items", [])
     if not isinstance(rows, list):
         raise ValueError("tips_list_contract_invalid")
     by_slug = {}
+    # Registrar primeiro todas as capas de dicas já publicadas, inclusive as que
+    # não estão no lote de reparo. A comparação usa URL e SHA-256 do arquivo.
     for row in rows:
         if not isinstance(row, dict):
             continue
         tip = row.get("tip") if isinstance(row.get("tip"), dict) else row
+        image_url = str(tip.get("coverImageUrl") or tip.get("cover_image_url") or "")
+        if image_url and image_url not in recent_image_urls:
+            recent_image_urls.append(image_url)
+        generation_meta = tip.get("generationMeta") or tip.get("generation_meta") or {}
+        cover_meta = generation_meta.get("cover") if isinstance(generation_meta, dict) else {}
+        if not isinstance(cover_meta, dict):
+            cover_meta = {}
+        verified = cover_meta.get("verifiedFile") or {}
+        sha = str(verified.get("sha256") or "") if isinstance(verified, dict) else ""
+        if image_url and not sha:
+            sha = _hash_existing_image(image_url)
+        if sha:
+            recent_image_hashes.add(sha)
+        elif image_url:
+            raise RuntimeError(f"Não foi possível calcular SHA-256 da capa existente da dica {tip.get('slug') or 'sem-slug'}.")
         slug = str(tip.get("slug") or "")
         if slug in TIPS_TO_REPAIR:
             by_slug[slug] = {
                 "title": str(tip.get("title") or ""),
-                "topic": str(row.get("topicSlug") or tip.get("topicSlug") or "equipamentos-uso"),
+                "topic": str(tip.get("topicSlug") or tip.get("topic_slug") or row.get("topicSlug") or "equipamentos-uso"),
+                "content": str(tip.get("content") or tip.get("body") or ""),
+                "excerpt": str(tip.get("excerpt") or tip.get("summary") or ""),
+                "old_url": image_url,
             }
 
+    missing = sorted(slug for slug in TIPS_TO_REPAIR if slug not in by_slug or not by_slug[slug]["title"])
+    if missing:
+        raise RuntimeError("Dicas obrigatórias ausentes ou sem título: " + ", ".join(missing))
+
     for slug in sorted(TIPS_TO_REPAIR):
-        item = by_slug.get(slug)
-        if not item or not item["title"]:
-            log.warning("Dica alvo não encontrada: %s", slug)
-            continue
-        cover = _cover_image_data(item["title"], item["topic"], recent_image_urls)
+        item = by_slug[slug]
+        contexto = (
+            f"Título: {item['title']}. Resumo: {item['excerpt']}. "
+            f"Categoria: {item['topic']}. Conteúdo de apoio: {item['content'][:1800]}"
+        )
+        cover = _cover_image_data(
+            item["title"], item["topic"], recent_image_urls,
+            sorted(recent_image_hashes), contexto,
+        )
         generation_meta = {
             "cover": cover["provenance"],
             "coverCorrection": {
@@ -210,8 +284,40 @@ def _repair_tips(client: httpx.Client, token: str, recent_image_urls: list[str])
             },
         )
         response.raise_for_status()
+        if cover["url"] == item["old_url"] or cover["provenance"]["verifiedFile"]["sha256"] in recent_image_hashes:
+            raise RuntimeError(f"A capa da dica {slug} não é nova ou reutiliza hash anterior.")
+
+        # Reconsultar a API: HTTP 2xx isolado não comprova que o registro mudou.
+        refreshed = _json(client.get(
+            f"{BASE_URL}/api/tips?limit=50",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )).get("items", [])
+        saved = None
+        for row in refreshed if isinstance(refreshed, list) else []:
+            if not isinstance(row, dict):
+                continue
+            candidate = row.get("tip") if isinstance(row.get("tip"), dict) else row
+            if str(candidate.get("slug") or "") == slug:
+                saved = candidate
+                break
+        saved_url = str((saved or {}).get("coverImageUrl") or (saved or {}).get("cover_image_url") or "")
+        saved_meta = (saved or {}).get("generationMeta") or (saved or {}).get("generation_meta") or {}
+        saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
+        saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
+        saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
+        provenance_ok = (
+            isinstance(saved_cover, dict)
+            and bool(saved_cover.get("provider"))
+            and bool(saved_cover.get("sourcePageUrl"))
+            and bool(saved_cover.get("license"))
+            and bool(saved_cover.get("author"))
+            and bool(saved_cover.get("attributionText"))
+        )
+        if not saved or saved_url != cover["url"] or saved_hash != cover["provenance"]["verifiedFile"]["sha256"] or not provenance_ok:
+            raise RuntimeError(f"A API não confirmou URL, SHA-256 e proveniência da capa da dica {slug}.")
         recent_image_urls.append(cover["url"])
-        log.info("Capa corrigida: dica %s -> %s", slug, response.status_code)
+        recent_image_hashes.add(cover["provenance"]["verifiedFile"]["sha256"])
+        log.info("Capa corrigida e confirmada: dica %s -> %s", slug, response.status_code)
 
 
 _LAST_VISION_CALL = 0.0
@@ -260,6 +366,10 @@ def main() -> int:
     )
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
+        recent_hashes: set[str] = set()
+        # Hashes das receitas vêm do registro persistido na memória de deduplicação;
+        # as dicas serão carregadas e adicionadas antes de selecionar qualquer capa.
+        recent_hashes.update(getattr(used, "_hashes", set()))
         failures = []
         for slug, spec in RECIPES_TO_REPAIR.items():
             try:
@@ -267,8 +377,9 @@ def main() -> int:
             except Exception as exc:
                 failures.append(f"receita:{slug}:{type(exc).__name__}")
                 log.exception("Falha ao corrigir receita %s: %s", slug, type(exc).__name__)
+        recent_hashes.update(getattr(used, "_hashes", set()))
         try:
-            _repair_tips(client, token, recent_urls)
+            _repair_tips(client, token, recent_urls, recent_hashes)
         except Exception as exc:
             failures.append(f"dicas:{type(exc).__name__}")
             log.exception("Falha ao corrigir capas de dicas: %s", type(exc).__name__)

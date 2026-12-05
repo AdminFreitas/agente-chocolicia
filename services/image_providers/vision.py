@@ -10,14 +10,20 @@ def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> 
     try:
         from google import genai
         from google.genai import types
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=45_000),
+        )
         prompt = (
             "Você é um verificador rigoroso de fotografia editorial. Analise os pixels da imagem. "
             "Responda somente JSON válido com os campos: match (boolean), confidence (number), "
             "description (string), contains_people (boolean), contains_text_or_logo (boolean), "
             "composition_ok (boolean). "
-            f"O assunto visual exato que a imagem precisa representar é: {assunto}. "
-            "match=true somente quando o objeto ou prato principal for claramente o assunto exato; "
+            f"Briefing editorial (pode conter contexto além do que precisa aparecer na foto): {assunto}. "
+            "Extraia desse briefing o assunto visual principal e os elementos indispensáveis. "
+            "Não exija que a imagem mostre cada ingrediente, utensílio ou etapa citada no texto; "
+            "exija que o objeto/cena principal corresponda claramente ao título e ao resumo. "
+            "match=true somente quando o objeto ou cena principal for claramente compatível com esse assunto; "
             "não aceite imagem genericamente relacionada a comida, chocolate ou confeitaria. "
             "Uma foto de bolo não corresponde a mousse de maracujá. Barras de chocolate não "
             "correspondem a termômetro, batedeira ou mixer. Para equipamentos, o equipamento "

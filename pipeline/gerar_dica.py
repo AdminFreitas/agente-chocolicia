@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import unicodedata
 
 import httpx
@@ -22,6 +23,7 @@ from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.services.image_providers.licencas import classificar_licenca
 from agente_receitas.services.image_providers.pexels import PexelsProvider
 from agente_receitas.services.image_providers.pixabay import PixabayProvider
+from agente_receitas.services.image_providers.wikimedia import WikimediaProvider
 from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services import llm_service
 from services.image_providers.vision import verificar_correspondencia_visual
@@ -90,9 +92,15 @@ def escolher_topico(assunto: str | None, rng: random.Random | None = None, topic
         if assunto not in TOPICOS:
             raise DicaInvalida(f"Assunto desconhecido '{assunto}'. Válidos: {', '.join(TOPICOS)}.")
         return assunto
-    bloqueados = {item for item in (topicos_recentes or [])[:3] if item in TOPICOS}
+    historico = [item for item in (topicos_recentes or [])[:30] if item in TOPICOS]
+    bloqueados = set(historico[:3])
     disponiveis = [item for item in TOPICOS if item not in bloqueados] or list(TOPICOS)
-    return (rng or random).choice(disponiveis)
+    # Entre categorias que não apareceram nas três últimas publicações,
+    # priorizar as menos usadas no histórico de 30 para manter rotação editorial.
+    frequencia = {item: historico.count(item) for item in disponiveis}
+    menor_uso = min(frequencia.values(), default=0)
+    equilibrados = [item for item in disponiveis if frequencia[item] == menor_uso]
+    return (rng or random).choice(equilibrados or disponiveis)
 
 
 def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None) -> str:
@@ -145,10 +153,12 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
             if not isinstance(row,dict): continue
             item=row.get("tip") if isinstance(row.get("tip"),dict) else row
             title=str(item.get("title") or "").strip()
-            if title:
-                generation_meta = item.get("generationMeta") or item.get("generation_meta") or {}
+            generation_meta = item.get("generationMeta") or item.get("generation_meta") or {}
             if not isinstance(generation_meta, dict):
                 generation_meta = {}
+            editorial_meta = generation_meta.get("editorial") or {}
+            if not isinstance(editorial_meta, dict):
+                editorial_meta = {}
             cover_meta = generation_meta.get("cover") or {}
             if not isinstance(cover_meta, dict):
                 cover_meta = {}
@@ -167,6 +177,9 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
                 "topic_slug": str(topic_slug),
                 "image_url": str(item.get("coverImageUrl") or item.get("cover_image_url") or ""),
                 "image_sha256": str(verified_file.get("sha256") or ""),
+                "excerpt": str(item.get("excerpt") or item.get("summary") or ""),
+                "content": str(item.get("content") or item.get("body") or ""),
+                "angle": str(editorial_meta.get("angle") or ""),
             })
         return result
     except Exception as exc:
@@ -230,7 +243,7 @@ def _validar_arquivo_capa(url: str, provedor) -> dict:
 
 def _cover_image_data(
     titulo: str, topico: str, imagens_recentes: list[str] | None = None,
-    hashes_recentes: list[str] | None = None,
+    hashes_recentes: list[str] | None = None, contexto_visual: str = "",
 ) -> dict:
     """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
     imagens_recentes = set(imagens_recentes or [])
@@ -270,7 +283,8 @@ def _cover_image_data(
         if image_url in imagens_recentes or arquivo["sha256"] in hashes_recentes:
             raise DicaInvalida("A capa configurada já foi usada em publicação recente; selecione outra imagem.")
         baixada = baixar_imagem_em_memoria(image_url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
-        aprovada, visao = verificar_correspondencia_visual(baixada.conteudo, baixada.mime, titulo)
+        assunto_visual = contexto_visual or f"{titulo}. Categoria editorial: {TOPICOS.get(topico, (topico, ()))[0]}."
+        aprovada, visao = verificar_correspondencia_visual(baixada.conteudo, baixada.mime, assunto_visual)
         if not aprovada:
             raise DicaInvalida(
                 "A capa configurada não passou pela verificação visual: "
@@ -293,7 +307,7 @@ def _cover_image_data(
             },
         }
     queries = _consultas_imagem_dica(titulo)
-    provedores = (WikimediaProvider(), PexelsProvider(), PixabayProvider())
+    provedores = (PixabayProvider(), PexelsProvider(), WikimediaProvider())
     falhas: list[str] = []
     verificacoes_visuais = 0
 
@@ -334,7 +348,8 @@ def _cover_image_data(
                         falhas.append(f"{provedor.name}: arquivo idêntico a uma capa já publicada")
                         continue
                     verificacoes_visuais += 1
-                    aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,titulo)
+                    assunto_visual = contexto_visual or f"{titulo}. Categoria editorial: {TOPICOS.get(topico, (topico, ()))[0]}."
+                    aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,assunto_visual)
                     if not aprovada:
                         falhas.append(f"{provedor.name}: imagem fora do assunto ({visao.get('description') or visao.get('reason') or 'não confirmada'})")
                         continue
@@ -370,7 +385,11 @@ def montar_payload(
     if len(resumo) < 120:
         raise DicaInvalida("O resumo para SEO precisa ter entre 120 e 160 caracteres.")
 
-    capa = _cover_image_data(titulo, topico, imagens_recentes, hashes_recentes)
+    contexto_visual = (
+        f"Título: {titulo}. Resumo: {resumo}. Categoria: {TOPICOS[topico][0]}. "
+        f"Conteúdo de apoio para identificar o assunto central: {corpo[:1800]}"
+    )
+    capa = _cover_image_data(titulo, topico, imagens_recentes, hashes_recentes, contexto_visual)
     palavra_chave = " ".join(titulo.split()[:5]).strip(".,:;!?").lower()
     payload = {
         "title": titulo,
@@ -450,10 +469,13 @@ def validar_payload(payload: dict) -> None:
 def _tokens_editoriais(texto: str) -> set[str]:
     normalizado = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode("ascii")
     ignorar = {"como", "para", "com", "uma", "das", "dos", "que", "sem", "mais", "depois", "quando", "sobre"}
-    return {token for token in normalizado.split() if len(token) > 3 and token not in ignorar}
+    return {token for token in re.findall(r"[a-z0-9]{4,}", normalizado) if token not in ignorar}
 
 
-def _validar_novidade_editorial(dados: dict, topico: str, angulo: str, titulos_recentes: list[str]) -> None:
+def _validar_novidade_editorial(
+    dados: dict, topico: str, angulo: str, titulos_recentes: list[str],
+    conteudos_recentes: list[str] | None = None,
+) -> None:
     titulo = str(dados.get("titulo") or "")
     corpo = str(dados.get("corpo") or "")
     texto = unicodedata.normalize("NFKD", f"{titulo} {corpo}".lower()).encode("ascii", "ignore").decode("ascii")
@@ -466,13 +488,19 @@ def _validar_novidade_editorial(dados: dict, topico: str, angulo: str, titulos_r
         if any(termo in texto for termo in termos_repetidos) and not any(termo in pauta_normalizada for termo in termos_repetidos):
             raise DicaInvalida("Tema repetido: o histórico recente já contém termômetro/temperagem. Publicação bloqueada.")
 
-    tokens_novo = _tokens_editoriais(titulo)
-    for anterior in titulos_recentes[:12]:
-        tokens_antigo = _tokens_editoriais(anterior)
-        if len(tokens_novo) >= 3 and len(tokens_antigo) >= 3:
+    tokens_novo = _tokens_editoriais(f"{titulo} {corpo[:1800]}")
+    historico_completo = (conteudos_recentes or [])[:30]
+    for indice, anterior in enumerate(titulos_recentes[:30]):
+        tokens_antigo = _tokens_editoriais(
+            historico_completo[indice] if indice < len(historico_completo) else anterior
+        )
+        if len(tokens_novo) >= 5 and len(tokens_antigo) >= 5:
             semelhanca = len(tokens_novo & tokens_antigo) / max(1, len(tokens_novo | tokens_antigo))
-            if semelhanca >= 0.55:
-                raise DicaInvalida(f"Título muito semelhante a uma dica já publicada: {anterior}")
+            cobertura = len(tokens_novo & tokens_antigo) / max(1, min(len(tokens_novo), len(tokens_antigo)))
+            if semelhanca >= 0.28 or cobertura >= 0.58:
+                raise DicaInvalida(
+                    f"Conteúdo editorial semelhante a uma das últimas 30 dicas: {anterior}"
+                )
 
 
 def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_run: bool = False, publish: bool = False) -> dict:
@@ -481,16 +509,29 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     base_url_historico=os.getenv("SITE_BASE_URL","").strip() or os.getenv(
         "SITE_BASE_URL_PROD" if target=="producao" else "SITE_BASE_URL_PREVIEW",""
     ).strip()
-    recentes=_listar_dicas_recentes(base_url_historico) if not assunto or assunto=="automatico" else []
-    titulos_recentes=[item["title"] for item in recentes]
+    # O histórico é obrigatório também em execuções manuais: escolher uma categoria
+    # explicitamente não autoriza reciclar uma pauta já publicada.
+    recentes=_listar_dicas_recentes(base_url_historico, limite=30)
+    recentes_com_titulo=[item for item in recentes if item.get("title")]
+    titulos_recentes=[item["title"] for item in recentes_com_titulo]
+    historico_textual=[
+        " ".join((item.get("title", ""), item.get("excerpt", ""), item.get("content", "")[:1200]))
+        for item in recentes_com_titulo
+    ]
     topicos_recentes=[item["topic_slug"] for item in recentes]
+    pautas_recentes=[item.get("angle", "") for item in recentes if item.get("angle")]
     imagens_recentes=[item["image_url"] for item in recentes if item.get("image_url")]
     hashes_recentes=[item["image_sha256"] for item in recentes if item.get("image_sha256")]
     topico=escolher_topico(assunto,topicos_recentes=topicos_recentes)
-    angulo=random.choice(TOPICOS[topico][1])
+    candidatos=list(TOPICOS[topico][1])
+    pautas_bloqueadas={p.casefold() for p in pautas_recentes}
+    candidatos=[p for p in candidatos if p.casefold() not in pautas_bloqueadas]
+    if not candidatos:
+        raise DicaInvalida(f"Não há pauta inédita disponível na categoria {topico}; publicação bloqueada.")
+    angulo=random.choice(candidatos)
     resposta=llm_service.gerar_texto_com_metadados("criacao",montar_prompt(topico,angulo,titulos_recentes))
     dados=llm_service.parsear_resposta_padrao(resposta["texto"])
-    _validar_novidade_editorial(dados, topico, angulo, titulos_recentes)
+    _validar_novidade_editorial(dados, topico, angulo, titulos_recentes, historico_textual)
     run_id=os.getenv("GITHUB_RUN_ID","").strip() or str(uuid4())
     phase=int(os.getenv("AGENT_PHASE","0"))
     # Publicação autônoma: o mesmo agente gera, valida regras determinísticas e publica.
@@ -499,6 +540,7 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
         dados, topico, resposta, "published" if publish else "draft", run_id,
         imagens_recentes, hashes_recentes,
     )
+    payload["generationMeta"]["editorial"]["angle"] = angulo
     validar_payload(payload)
     payload["generationMeta"]["editorial"]["automated_validation"] = "passed"
     payload["generationMeta"]["editorial"]["publication_mode"] = "automatic"
