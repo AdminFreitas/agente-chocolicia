@@ -191,11 +191,15 @@ def _repair_recipe(
     saved_cover = saved_meta.get("cover") if isinstance(saved_meta, dict) else {}
     saved_file = saved_cover.get("verifiedFile") if isinstance(saved_cover, dict) else {}
     saved_hash = str(saved_file.get("sha256") or "") if isinstance(saved_file, dict) else ""
+    saved_source_url = str(saved_cover.get("sourceImageUrl") or "") if isinstance(saved_cover, dict) else ""
     if (
-        not saved_url or saved_url != result.cover["sourceImageUrl"] or saved_url == old_url
+        not saved_url or saved_url == old_url
+        or saved_source_url != result.cover["sourceImageUrl"]
         or saved_hash != meta["sha256"]
     ):
-        raise RuntimeError(f"A API não confirmou URL e SHA-256 novos para a capa da receita {slug}.")
+        raise RuntimeError(
+            f"A API não confirmou a URL persistida, origem e SHA-256 novos para a capa da receita {slug}."
+        )
     used.registrar(
         result.cover["sourceImageUrl"], meta["sha256"],
         result.cover["provider"], meta.get("provider_image_id", ""),
