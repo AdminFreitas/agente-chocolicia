@@ -35,11 +35,11 @@ A publicação só é impedida por falha objetiva de contrato, conteúdo estrutu
 
 ## Execução autônoma em Production
 
-Os workflows ativos são:
-- `.github/workflows/gerar-receitas.yml`: todos os dias, às 08h17 em `America/Sao_Paulo`.
-- `.github/workflows/gerar-dicas.yml`: terças e sextas, às 09h23 em `America/Sao_Paulo`.
+Os workflows ativos sao disparados diretamente pelo GitHub Actions, sem depender do Vercel Cron ou de um token de disparo externo:
+- `.github/workflows/gerar-receitas.yml`: todos os dias, as 08:05 em `America/Sao_Paulo` (`5 8 * * *`).
+- `.github/workflows/gerar-dicas.yml`: todos os dias, as 09:05 em `America/Sao_Paulo` (`5 9 * * *`).
 
-Ambos executam diretamente em Production e publicam. O evento `schedule` é o mecanismo normal de operação. `workflow_dispatch` existe apenas para administração e diagnóstico; não é requisito para publicação diária. Os workflows definem no próprio ambiente as variáveis técnicas necessárias e usam GitHub Secrets para credenciais.
+O evento `schedule` e o mecanismo autonomo principal. `workflow_dispatch` permanece habilitado para execucao manual e diagnostico, mas nao e requisito para a rotina diaria. O GitHub pode atrasar o inicio de agendamentos em periodos de alta demanda; os horarios acima sao os horarios-alvo. As credenciais sao fornecidas por GitHub Actions Secrets e as configuracoes nao secretas por Actions Variables.
 
 `dry-run`, rascunho e Preview são recursos de desenvolvimento/teste. Não são o modo padrão dos agendamentos de Production.
 
