@@ -252,7 +252,10 @@ def main() -> int:
 
     _install_vision_rate_limit()
     used = ImagensUsadasMemoria()
-    selector = ImageSelector(providers=[WikimediaProvider(), PexelsProvider(), PixabayProvider()])
+    selector = ImageSelector(
+        providers=[WikimediaProvider(), PexelsProvider(), PixabayProvider()],
+        max_verificacoes_visao=6,
+    )
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
         failures = []
