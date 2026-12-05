@@ -111,17 +111,30 @@ def _verificar_gemini(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dic
     return _interpretar_resposta(texto, "gemini")
 
 
-def _verificar_groq(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dict]:
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
+def _verificar_openai_compatible(
+    imagem: bytes,
+    mime: str,
+    assunto: str,
+    *,
+    provider: str,
+    api_url: str,
+    api_key: str,
+    model: str,
+    extra_headers: dict[str, str] | None = None,
+) -> tuple[bool, dict]:
     if not api_key:
-        raise RuntimeError("GROQ_API_KEY ausente")
-    modelo = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
+        raise RuntimeError(f"{provider.upper()}_API_KEY ausente")
     data_url = f"data:{mime};base64,{base64.b64encode(imagem).decode('ascii')}"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        **(extra_headers or {}),
+    }
     response = httpx.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        api_url,
+        headers=headers,
         json={
-            "model": modelo,
+            "model": model,
             "messages": [{
                 "role": "user",
                 "content": [
@@ -139,32 +152,53 @@ def _verificar_groq(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dict]
     payload = response.json()
     texto = payload["choices"][0]["message"]["content"]
     if not isinstance(texto, str) or not texto.strip():
-        raise ValueError("resposta_vazia_groq")
-    return _interpretar_resposta(texto, "groq")
+        raise ValueError(f"resposta_vazia_{provider}")
+    return _interpretar_resposta(texto, provider)
+
+
+def _verificar_groq(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dict]:
+    return _verificar_openai_compatible(
+        imagem, mime, assunto,
+        provider="groq",
+        api_url="https://api.groq.com/openai/v1/chat/completions",
+        api_key=os.getenv("GROQ_API_KEY", "").strip(),
+        model=os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip(),
+    )
+
+
+def _verificar_openrouter(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dict]:
+    return _verificar_openai_compatible(
+        imagem, mime, assunto,
+        provider="openrouter",
+        api_url="https://openrouter.ai/api/v1/chat/completions",
+        api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
+        model=os.getenv("OPENROUTER_VISION_MODEL", "qwen/qwen3.8-27b").strip(),
+        extra_headers={
+            "HTTP-Referer": os.getenv("SITE_BASE_URL", "https://www.chocolicia.site"),
+            "X-Title": "Chocolicia Cover Verification",
+        },
+    )
 
 
 def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dict]:
-    """Verifica com Gemini primeiro e Groq Vision em fallback; falha sempre fechada."""
+    """Verifica com Gemini, Groq e OpenRouter nessa ordem; falha sempre fechada."""
     erros: list[str] = []
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    providers = (
+        ("gemini", os.getenv("GEMINI_API_KEY", "").strip(), _verificar_gemini),
+        ("groq", os.getenv("GROQ_API_KEY", "").strip(), _verificar_groq),
+        ("openrouter", os.getenv("OPENROUTER_API_KEY", "").strip(), _verificar_openrouter),
+    )
 
-    if gemini_key:
+    for nome, api_key, verifier in providers:
+        if not api_key:
+            erros.append(f"{nome}:chave_ausente")
+            continue
         try:
-            # Uma decisão visual válida (inclusive uma reprovação) é final.
-            return _verificar_gemini(imagem, mime, assunto)
+            # Uma decisão visual válida (inclusive reprovação) é final. Só falha
+            # técnica permite acionar o próximo provedor da cadeia.
+            return verifier(imagem, mime, assunto)
         except Exception as exc:
-            erros.append(f"gemini:{type(exc).__name__}")
-    else:
-        erros.append("gemini:chave_ausente")
-
-    if groq_key:
-        try:
-            return _verificar_groq(imagem, mime, assunto)
-        except Exception as exc:
-            erros.append(f"groq:{type(exc).__name__}")
-    else:
-        erros.append("groq:chave_ausente")
+            erros.append(f"{nome}:{type(exc).__name__}")
 
     return False, {
         "reason": "verificação visual indisponível; nenhum provedor conseguiu analisar a imagem",
