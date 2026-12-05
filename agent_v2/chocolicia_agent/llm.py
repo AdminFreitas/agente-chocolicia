@@ -33,20 +33,18 @@ def configured_providers(settings: Settings) -> list[Provider]:
     if settings.gemini_api_key:
         providers.append(Provider(
             "gemini",
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-            settings.gemini_api_key,
-            "gemini-2.5-flash",
-            "gemini",
+            "https://generativelanguage.googleapis.com/v1beta/models/" + settings.gemini_model + ":generateContent",
+            settings.gemini_api_key, settings.gemini_model, "gemini",
         ))
     if settings.groq_api_key:
         providers.append(Provider(
             "groq", "https://api.groq.com/openai/v1/chat/completions",
-            settings.groq_api_key, "llama-3.3-70b-versatile", "openai",
+            settings.groq_api_key, settings.groq_model, "openai",
         ))
     if settings.openrouter_api_key:
         providers.append(Provider(
             "openrouter", "https://openrouter.ai/api/v1/chat/completions",
-            settings.openrouter_api_key, "meta-llama/llama-3.3-70b-instruct:free", "openai",
+            settings.openrouter_api_key, settings.openrouter_model, "openai",
         ))
     return providers
 
@@ -66,12 +64,13 @@ def _request(provider: Provider, prompt: str, timeout: float) -> str:
         body = {
             "model": provider.model,
             "temperature": 0.7,
-            "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": "Responda em português brasileiro. Retorne somente JSON válido."},
                 {"role": "user", "content": prompt},
             ],
         }
+        if provider.name == "groq":
+            body["response_format"] = {"type": "json_object"}
 
     def send() -> str:
         response = httpx.post(url, headers=headers, json=body, timeout=timeout)
