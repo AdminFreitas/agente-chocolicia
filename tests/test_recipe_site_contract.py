@@ -13,8 +13,15 @@ COVER = {
     "sourceImageUrl": "https://images.example.com/bolo.jpg",
     "sourcePageUrl": "https://www.pexels.com/photo/bolo",
     "author": "Fotógrafa de teste",
+    "authorUrl": "https://www.pexels.com/@fotografa-teste/",
     "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
     "attributionText": "Foto: Fotógrafa de teste",
+    "verifiedFile": {"width": 1600, "height": 1200, "mime": "image/webp", "sha256": "a" * 64},
+    "visualValidation": {
+        "match": True, "confidence": 0.96, "composition_ok": True,
+        "contains_people": False, "contains_text_or_logo": False, "provider": "gemini",
+    },
 }
 
 GENERATED = {
