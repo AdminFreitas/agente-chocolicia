@@ -93,6 +93,37 @@ def _validate_cover(cover: dict[str, Any] | None) -> dict[str, Any]:
     result["provider"] = provider
     if cover.get("licenseUrl"):
         result["licenseUrl"] = str(cover["licenseUrl"]).strip()
+    if cover.get("authorUrl"):
+        result["authorUrl"] = str(cover["authorUrl"]).strip()
+    verified = cover.get("verifiedFile")
+    if not isinstance(verified, dict):
+        raise ValueError("Capa sem recibo de arquivo validado.")
+    if (
+        isinstance(verified.get("width"), bool)
+        or not isinstance(verified.get("width"), int)
+        or verified["width"] < 1280
+        or isinstance(verified.get("height"), bool)
+        or not isinstance(verified.get("height"), int)
+        or verified["height"] <= 0
+        or verified["width"] < verified["height"]
+        or verified.get("mime") != "image/webp"
+        or not isinstance(verified.get("sha256"), str)
+        or not re.fullmatch(r"[a-f0-9]{64}", verified["sha256"])
+    ):
+        raise ValueError("Recibo de imagem inválido: dimensões, formato ou hash incorretos.")
+    visual = cover.get("visualValidation")
+    if not isinstance(visual, dict) or not (
+        visual.get("match") is True
+        and isinstance(visual.get("confidence"), (int, float))
+        and not isinstance(visual.get("confidence"), bool)
+        and visual["confidence"] >= 0.8
+        and visual.get("composition_ok") is True
+        and visual.get("contains_people") is False
+        and visual.get("contains_text_or_logo") is False
+    ):
+        raise ValueError("Capa sem validação visual efetiva aprovada.")
+    result["verifiedFile"] = dict(verified)
+    result["visualValidation"] = dict(visual)
     return result
 
 
