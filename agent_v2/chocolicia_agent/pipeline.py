@@ -11,7 +11,7 @@ from .llm import generate_json
 from .payloads import RECIPE_TAXONOMY, recipe_payload, tip_payload
 from .research import research_if_needed
 from .settings import Settings
-from .site import publish, slugify
+from .site import publish
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +42,7 @@ def _choose_recipe_subcategory(history: list[dict[str, Any]]) -> tuple[str, str]
         slug = str(item.get("subcategorySlug") or "")
         if slug:
             counts[slug] += 1
-    choices = [
-        (category, slug)
-        for category, slugs in RECIPE_TAXONOMY.items()
-        for slug in slugs
-    ]
+    choices = [(category, slug) for category, slugs in RECIPE_TAXONOMY.items() for slug in slugs]
     return min(choices, key=lambda pair: (counts[pair[1]], pair[1]))
 
 
@@ -64,7 +60,7 @@ Categoria obrigatória: {category}. subcategorySlug obrigatório: {subcategory}.
 Não repita estes títulos: {recent}.
 Use ingredientes com quantidades/unidades claras e etapas executáveis em cozinha doméstica.
 Não invente alegações médicas ou terapêuticas. Não acrescente avisos genéricos sobre alergias.
-Se storageNotes trouxer afirmações de conservação/validade, use exclusivamente estas fontes:
+Se houver afirmações de conservação/validade em storageNotes, use estas fontes:
 {sources or []}
 Retorne somente JSON válido com title, excerpt (20-160 caracteres), category, subcategorySlug,
 tags (lista), ingredients (lista de grupos {{"name":str,"items":[{{"quantity":str,"unit":str,"name":str,"note"?:str}}]}}),
@@ -81,12 +77,12 @@ Escreva uma dica original, prática e aprofundada para o blog Chocolícia, em po
 topicSlug obrigatório: {topic}.
 Não repita estes títulos: {recent}.
 Produza um título específico, resumo curto e conteúdo em Markdown com orientação aplicável.
-Dicas de negócios, vendas, decoração e apresentação devem ser tratadas como esses assuntos,
+Dicas de negócios, vendas, decoração e apresentação devem tratar desses assuntos,
 sem inserir regras de segurança alimentar irrelevantes. Se houver orientação sobre conservação,
 validade, temperatura, armazenamento ou segurança alimentar, use estas fontes técnicas:
 {sources or []}
 Retorne somente JSON válido com title, excerpt, content (mínimo 30 caracteres),
-topicSlug exatamente "{topic}" e tags (lista vazia se não houver tags cadastradas).
+topicSlug exatamente "{topic}" e tags (lista vazia).
 """.strip()
 
 
@@ -133,15 +129,16 @@ def run(settings: Settings, kind: str, topic: str = "automatico") -> dict[str, A
     history = _get_history(settings, kind)
     if kind == "recipe":
         category, subcategory = _choose_recipe_subcategory(history)
-        selected_topic = "" if topic == "automatico" else topic
-        initial, model = generate_json(settings, _recipe_prompt(selected_topic, category, subcategory, history))
+        requested_topic = "" if topic == "automatico" else topic
+        initial, model = generate_json(settings, _recipe_prompt(requested_topic, category, subcategory, history))
         _validate_recipe(initial, category, subcategory)
-        sources = research_if_needed(settings, str(initial.get("storageNotes", "")) + " " + str(initial.get("tips", "")))
+        sources = research_if_needed(settings, str(initial))
         if sources:
-            initial, model = generate_json(settings, _recipe_prompt(selected_topic, category, subcategory, history, sources))
+            initial, model = generate_json(settings, _recipe_prompt(requested_topic, category, subcategory, history, sources))
             _validate_recipe(initial, category, subcategory)
         cover = select_cover(settings, initial["title"])
-        payload = recipe_payload(initial, cover, model)
+        payload = recipe_payload(initial, cover, model, sources)
+        selected_topic = initial["title"]
     else:
         selected_topic = _choose_tip_topic(history) if topic == "automatico" else topic
         if selected_topic not in TIP_TOPICS:
