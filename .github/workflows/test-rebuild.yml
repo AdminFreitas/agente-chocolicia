@@ -1,6 +1,8 @@
 name: Testes do núcleo novo
 
 on:
+  push:
+    branches: [rebuild/clean-agent-core]
   pull_request:
     branches: [main]
     paths:
