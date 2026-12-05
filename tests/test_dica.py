@@ -338,6 +338,17 @@ class DicaFlowTests(unittest.TestCase):
                 [anterior],
             )
 
+
+    def test_mousse_generica_nao_comprova_mousse_de_maracuja(self):
+        from scripts import repair_published_covers as repair
+
+        self.assertFalse(repair._mousse_description_is_specific(
+            "Uma taça com mousse branca decorada com frutas vermelhas e hortelã."
+        ))
+        self.assertTrue(repair._mousse_description_is_specific(
+            "Mousse de maracujá com polpa amarela e sementes pretas na cobertura."
+        ))
+
     def test_reparo_falha_se_uma_dica_obrigatoria_nao_existir(self):
         with patch.object(repair_published_covers, "_json", return_value={"items": []}):
             with self.assertRaisesRegex(RuntimeError, "Dicas obrigatórias ausentes"):
