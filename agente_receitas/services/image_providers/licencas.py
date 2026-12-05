@@ -3,12 +3,12 @@ services/image_providers/licencas.py — Política de licença de imagem (docs/0
 
 Aceita:  CC0, domínio público (PDM), licenças próprias dos provedores aprovados
          (Pixabay e Pexels, por nome exato) e CC BY (exige atribuição).
-Recusa:  qualquer licença com NC, ND ou SA, "todos os direitos reservados" e
-         qualquer licença desconhecida ou vazia.
+Recusa:  qualquer licença com NC, ND, "todos os direitos reservados" e
+         qualquer licença desconhecida ou vazia. CC BY-SA só é aceita quando
+         CHOCOLICIA_ALLOW_CC_BY_SA=true, e o derivado deve manter a mesma licença.
 
-PENDENTE (docs/00 §6): os termos de Pixabay, Pexels, Openverse e Wikimedia ainda
-não foram conferidos; as licenças próprias dos provedores são aceitas como
-instruído, mas isso deve ser revisto depois da conferência.
+A autorização de CC BY-SA é restrita ao fluxo de reparo que publica explicitamente
+o derivado sob a mesma licença. Os fluxos normais continuam recusando CC BY-SA.
 """
 
 import os
