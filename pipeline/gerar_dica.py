@@ -325,8 +325,7 @@ def _cover_image_data(
                 "A capa configurada não passou pela verificação visual: "
                 + str(visao.get("description") or visao.get("reason") or "assunto não confirmado")
             )
-        arquivo["vision"] = visao
-        cover_base64, _optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
+        cover_base64, optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
         return {
             "url": image_url,
             "image_data_base64": cover_base64,
@@ -340,7 +339,9 @@ def _cover_image_data(
                 "license": cover["license"],
                 "licenseUrl": cover.get("licenseUrl", ""),
                 "attributionText": cover["attributionText"].strip(),
-                "verifiedFile": arquivo,
+                "sourceVerifiedFile": arquivo,
+                "verifiedFile": optimized_file,
+                "visualValidation": visao,
             },
         }
     queries = _consultas_imagem_dica(titulo, contexto_visual)
@@ -414,8 +415,8 @@ def _cover_image_data(
                 except Exception as exc:
                     falhas.append(f"{provedor.name}: arquivo/visão recusado ({type(exc).__name__})")
                     continue
-                arquivo={"width":baixada.largura,"height":baixada.altura,"mime":baixada.mime,"sha256":baixada.sha256}
-                cover_base64, _optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
+                source_file={"width":baixada.largura,"height":baixada.altura,"mime":baixada.mime,"sha256":baixada.sha256}
+                cover_base64, optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
                 alt=visao.get("description") or f"Imagem de {titulo}"
                 return {"url":candidata.original_image_url,"alt":_recortar(alt,240),
                     "image_data_base64": cover_base64,
@@ -424,7 +425,8 @@ def _cover_image_data(
                     "sourcePageUrl":candidata.original_page_url,"author":candidata.photographer,
                     "authorUrl":candidata.photographer_url or "","license":candidata.license,
                     "licenseUrl":candidata.license_url or "","attributionText":candidata.attribution_text,
-                    "searchQuery":query,"verifiedFile":arquivo,"vision":visao}}
+                    "searchQuery":query,"sourceVerifiedFile":source_file,
+                    "verifiedFile":optimized_file,"visualValidation":visao}}
 
     detalhe = "; ".join(falhas) if falhas else "nenhuma candidata passou pelas validações"
     raise DicaInvalida(
