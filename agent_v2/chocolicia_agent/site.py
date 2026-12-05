@@ -3,11 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import uuid
 from typing import Any
 
 import httpx
 
+from .retry import retry_call
 from .settings import Settings
 
 
@@ -38,27 +38,33 @@ def publish(settings: Settings, kind: str, payload: dict[str, Any], timeout: flo
     if not title:
         raise SiteAPIError("O payload não possui título.")
 
-    payload = dict(payload)
-    payload["agentIdempotencyKey"] = payload.get("agentIdempotencyKey") or _idempotency_key(kind, title, payload)
-    response = httpx.post(
-        settings.site_base_url + endpoint,
-        headers={
-            "Authorization": f"Bearer {settings.site_token}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=timeout,
-    )
-    if response.status_code not in {200, 201}:
-        try:
-            details = response.json()
-        except ValueError:
-            details = response.text[:1000]
-        raise SiteAPIError(
-            f"API Chocolícia retornou HTTP {response.status_code}: {details}",
-            response.status_code,
+    body = dict(payload)
+    body["agentIdempotencyKey"] = body.get("agentIdempotencyKey") or _idempotency_key(kind, title, body)
+
+    def send() -> httpx.Response:
+        response = httpx.post(
+            settings.site_base_url + endpoint,
+            headers={
+                "Authorization": f"Bearer {settings.site_token}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            json=body,
+            timeout=timeout,
         )
+        if response.status_code not in {200, 201}:
+            try:
+                details = response.json()
+            except ValueError:
+                details = response.text[:1000]
+            error = httpx.HTTPStatusError(
+                f"API Chocolícia HTTP {response.status_code}: {details}",
+                request=response.request, response=response,
+            )
+            raise error
+        return response
+
+    response = retry_call(send, attempts=3)
     try:
         data = response.json()
     except ValueError as exc:
@@ -66,5 +72,5 @@ def publish(settings: Settings, kind: str, payload: dict[str, Any], timeout: flo
     if not isinstance(data, dict):
         raise SiteAPIError("A API respondeu sucesso com formato inesperado.", response.status_code)
     data["_http_status"] = response.status_code
-    data["_idempotency_key"] = payload["agentIdempotencyKey"]
+    data["_idempotency_key"] = body["agentIdempotencyKey"]
     return data
