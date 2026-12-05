@@ -47,4 +47,6 @@ jobs:
             tests/test_recipe_blob_cover.py \
             tests/test_autonomous_recipe_topic.py \
             tests/test_ja_publicado_hoje.py \
-            tests/test_image_query_builder.py
+            tests/test_image_query_builder.py \
+            tests/test_image_selector_fallback.py \
+            tests/test_vision_provider_fallback.py

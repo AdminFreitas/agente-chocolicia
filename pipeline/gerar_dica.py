@@ -351,7 +351,16 @@ def _cover_image_data(
                     assunto_visual = contexto_visual or f"{titulo}. Categoria editorial: {TOPICOS.get(topico, (topico, ()))[0]}."
                     aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,assunto_visual)
                     if not aprovada:
-                        falhas.append(f"{provedor.name}: imagem fora do assunto ({visao.get('description') or visao.get('reason') or 'não confirmada'})")
+                        if visao.get("unavailable"):
+                            falhas.append(
+                                f"{provedor.name}: verificação visual indisponível; "
+                                "imagem não aprovada"
+                            )
+                        else:
+                            falhas.append(
+                                f"{provedor.name}: imagem fora do assunto "
+                                f"({visao.get('description') or visao.get('reason') or 'não confirmada'})"
+                            )
                         continue
                 except Exception as exc:
                     falhas.append(f"{provedor.name}: arquivo/visão recusado ({type(exc).__name__})")

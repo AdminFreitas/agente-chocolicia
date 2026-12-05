@@ -112,6 +112,20 @@ def _verificar_gemini(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dic
     return _interpretar_resposta(texto, "gemini")
 
 
+def _post_com_retry_transitorio(*args, **kwargs):
+    """Repete uma vez erros HTTP transitórios antes de acionar o próximo provedor."""
+    for tentativa in range(2):
+        try:
+            response = httpx.post(*args, **kwargs)
+            response.raise_for_status()
+            return response
+        except Exception as exc:
+            if tentativa == 0 and _erro_transitorio(exc):
+                time.sleep(1)
+                continue
+            raise
+
+
 def _verificar_openai_compatible(
     imagem: bytes,
     mime: str,
@@ -131,7 +145,7 @@ def _verificar_openai_compatible(
         "Content-Type": "application/json",
         **(extra_headers or {}),
     }
-    response = httpx.post(
+    response = _post_com_retry_transitorio(
         api_url,
         headers=headers,
         json={
@@ -203,5 +217,7 @@ def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> 
 
     return False, {
         "reason": "verificação visual indisponível; nenhum provedor conseguiu analisar a imagem",
+        "unavailable": True,
+        "failure_kind": "provider_unavailable",
         "providers": erros,
     }

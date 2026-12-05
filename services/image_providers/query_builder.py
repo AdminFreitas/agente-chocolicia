@@ -52,6 +52,23 @@ TIP_QUERIES = (
     ("validade", "food storage date labels containers commercial kitchen"),
     ("limpeza", "cleaning bakery equipment stainless steel kitchen utensils"),
     ("conservacao", "bakery equipment maintenance cleaning stand mixer"),
+    ("batedor globo", "stand mixer wire whisk attachment baking equipment close up"),
+    ("batedor raquete", "stand mixer flat beater paddle attachment mixing bowl"),
+    ("batedor gancho", "stand mixer dough hook attachment stainless steel bowl"),
+    ("utensilios", "pastry baking utensils organized on professional kitchen workbench"),
+    ("acabamento uniforme", "smooth cake frosting finish offset spatula cake turntable"),
+    ("confeitos", "cake decorating applying sprinkles close up pastry"),
+    ("fotografar doces", "confectionery dessert photography natural window light setup"),
+    ("vitrine", "bakery pastry display case cakes desserts presentation"),
+    ("transportar", "dessert delivery transport cake box secure packaging"),
+    ("transporte", "dessert delivery transport cake box secure packaging"),
+    ("caixa presenteavel", "handmade confectionery sweets gift box packaging"),
+    ("mao de obra", "bakery labor cost calculation production planning notebook"),
+    ("fluxo de caixa", "small bakery cash flow bookkeeping ledger calculator"),
+    ("desperdicio", "bakery food waste prevention measured ingredients prep containers"),
+    ("quantidade de producao", "bakery batch production planning trays ingredients preparation"),
+    ("cardapio sazonal", "seasonal confectionery sweets menu Christmas gift boxes"),
+    ("compras", "bakery ingredient purchasing inventory checklist pantry"),
     ("natal", "Christmas confectionery gift boxes assorted handmade sweets"),
     ("mousse de maracuja", "Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds"),
     ("mousse", "mousse dessert served in glass ramekin"),
@@ -83,7 +100,15 @@ RECIPE_QUERIES = (
 
 def build_tip_image_queries(title: str, context: str = "") -> list[str]:
     texto = _normalizar(f"{title} {context[:2500]}")
-    specific = [query for phrase, query in TIP_QUERIES if _normalizar(phrase) in texto]
+    # Expressões mais específicas (ex.: "derretedeira") precedem termos amplos
+    # do contexto (ex.: "desperdício"), evitando que a consulta perca o objeto-alvo.
+    correspondencias = [
+        (len(_normalizar(phrase)), ordem, query)
+        for ordem, (phrase, query) in enumerate(TIP_QUERIES)
+        if _normalizar(phrase) in texto
+    ]
+    correspondencias.sort(key=lambda item: (-item[0], item[1]))
+    specific = [query for _, _, query in correspondencias]
     # Título exato é fallback secundário; a consulta semântica vem primeiro.
     return _deduplicar(specific + [title])
 
