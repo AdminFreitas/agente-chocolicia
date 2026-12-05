@@ -232,6 +232,8 @@ def _cover_image_data(
     hashes_recentes: list[str] | None = None,
 ) -> dict:
     """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
+    imagens_recentes = set(imagens_recentes or [])
+    hashes_recentes = set(hashes_recentes or [])
     bruto = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
     if bruto:
         try:
@@ -264,6 +266,16 @@ def _cover_image_data(
         if not licenca.aceita:
             raise DicaInvalida("Licença de capa recusada: " + licenca.motivo)
         arquivo = _validar_arquivo_capa(image_url, provedor)
+        if image_url in imagens_recentes or arquivo["sha256"] in hashes_recentes:
+            raise DicaInvalida("A capa configurada já foi usada em publicação recente; selecione outra imagem.")
+        baixada = baixar_imagem_em_memoria(image_url, hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
+        aprovada, visao = verificar_correspondencia_visual(baixada.conteudo, baixada.mime, titulo)
+        if not aprovada:
+            raise DicaInvalida(
+                "A capa configurada não passou pela verificação visual: "
+                + str(visao.get("description") or visao.get("reason") or "assunto não confirmado")
+            )
+        arquivo["vision"] = visao
         return {
             "url": image_url,
             "alt": _recortar(str(cover.get("alt") or f"Imagem de apoio para a dica: {titulo}"), 240),
@@ -280,8 +292,6 @@ def _cover_image_data(
             },
         }
     queries = _consultas_imagem_dica(titulo)
-    imagens_recentes = set(imagens_recentes or [])
-    hashes_recentes = set(hashes_recentes or [])
     provedores = (PixabayProvider(), PexelsProvider())
     falhas: list[str] = []
     verificacoes_visuais = 0
