@@ -211,8 +211,8 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = 
 
 def _consultas_imagem_dica(titulo: str) -> list[str]:
     normalized=unicodedata.normalize("NFKD",titulo.lower()).encode("ascii","ignore").decode("ascii")
-    queries=[titulo.strip()]
     mapping=[
+        ("mousse de maracuja","Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds"),
         ("mousse","mousse dessert"),("maracuja","passion fruit"),
         ("batedeira planetaria","stand mixer baking"),("batedeira","electric mixer baking"),
         ("mixer","hand blender pastry kitchen"),("higienizacao","cleaning sanitizing pastry kitchen"),
@@ -227,6 +227,9 @@ def _consultas_imagem_dica(titulo: str) -> list[str]:
         ("geladeira","commercial pastry kitchen refrigerator organized"),("freezer","commercial bakery freezer storage"),
         ("validade","food date labels ingredient storage kitchen"),("conservacao","bakery equipment care maintenance"),
         ("manutencao","bakery mixer appliance maintenance cleaning"),("limpeza","clean pastry kitchen equipment"),
+        ("derretedeira","Photo Tempereuse"),
+        ("derretedeira","chocolate tempering machine filled with melted chocolate"),
+        ("derretedeira","commercial chocolate melter machine with stainless steel bowl"),
         ("derretedeira","commercial chocolate melting machine chocolate melter"),
         ("derretedeira","electric chocolate melter machine with stainless steel warming bowl"),
         ("derretedeira","professional chocolate melting tank in a confectionery kitchen"),
@@ -236,7 +239,10 @@ def _consultas_imagem_dica(titulo: str) -> list[str]:
         ("termometro","infrared thermometer measuring chocolate on a pastry workstation"),
     ]
     translated=[en for term,en in mapping if term in normalized]
-    if translated: queries.extend(translated)
+    # Consultas específicas vêm antes do título genérico. Assim o teto de
+    # verificações visuais não é consumido por fotos irrelevantes antes de
+    # consultar imagens que mostram a máquina ou a sobremesa exata.
+    queries = translated + [titulo.strip()]
     result=[]; seen=set()
     for query in queries:
         if query and query.casefold() not in seen:
