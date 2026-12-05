@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import httpx
 
+from .retry import retry_call
 from .settings import Settings
 
 
@@ -27,25 +28,28 @@ def research_if_needed(settings: Settings, text: str) -> list[dict[str, str]]:
             "mas TAVILY_API_KEY não está configurada."
         )
 
-    response = httpx.post(
-        "https://api.tavily.com/search",
-        json={
-            "api_key": settings.tavily_api_key,
-            "query": text[:700] + " orientações técnicas oficiais Brasil",
-            "search_depth": "basic",
-            "max_results": 5,
-            "include_answer": False,
-        },
-        timeout=25,
-    )
-    response.raise_for_status()
-    results = response.json().get("results", [])
-    sources = [
-        {"title": str(item.get("title", ""))[:240], "url": str(item.get("url", ""))[:1000],
-         "snippet": str(item.get("content", ""))[:900]}
-        for item in results
-        if str(item.get("url", "")).startswith("https://")
-    ]
+    def search() -> list[dict[str, str]]:
+        response = httpx.post(
+            "https://api.tavily.com/search",
+            json={
+                "api_key": settings.tavily_api_key,
+                "query": text[:700] + " orientações técnicas oficiais Brasil",
+                "search_depth": "basic",
+                "max_results": 5,
+                "include_answer": False,
+            },
+            timeout=25,
+        )
+        response.raise_for_status()
+        results = response.json().get("results", [])
+        return [
+            {"title": str(item.get("title", ""))[:240], "url": str(item.get("url", ""))[:1000],
+             "snippet": str(item.get("content", ""))[:900]}
+            for item in results
+            if str(item.get("url", "")).startswith("https://")
+        ]
+
+    sources = retry_call(search, attempts=3)
     if not sources:
         raise RuntimeError("A pesquisa técnica não encontrou fontes HTTPS suficientes para o tema sensível.")
     return sources
