@@ -100,7 +100,7 @@ def pesquisar_pauta(tipo: str, tema: str, subcategoria: str = "", assunto: str =
     if not dominios_culinarios:
         raise PesquisaEditorialError("Não há domínios editoriais ativos para pesquisa.")
 
-    exige_tecnica = bool(SAFETY_TERMS.search(f"{tema} {assunto}"))
+    exige_tecnica = tipo == "receita" or bool(SAFETY_TERMS.search(f"{tema} {assunto}"))
     dominios_busca = list(dict.fromkeys(dominios_culinarios + (list(TECHNICAL_DOMAINS) if exige_tecnica else [])))
     consultas = (
         [
