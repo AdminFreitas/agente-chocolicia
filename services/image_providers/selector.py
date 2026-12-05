@@ -5,6 +5,7 @@ seleção e persistência de imagens para o Chocolícia.
 
 import os
 import re
+import logging
 from typing import Any, Dict, List, Optional
 
 from services.image_providers.base import StandardImageResult
@@ -14,6 +15,10 @@ from services.image_providers.openverse import OpenverseProvider
 from services.image_providers.wikimedia import WikimediaProvider
 from services.image_providers.storage import baixar_e_processar_imagem
 from services.image_providers.database import registrar_imagem
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
+from services.image_providers.vision import verificar_correspondencia_visual
+
+logger = logging.getLogger(__name__)
 
 
 # Termos culinários frequentes de confeitaria (PT -> EN) para enriquecimento de busca
@@ -34,7 +39,13 @@ DICIONARIO_CULINARIO_EN = {
     "brownie": "chocolate brownie",
     "cupcake": "cupcake",
     "pudim": "caramel pudding flan",
-    "mousse": "chocolate mousse",
+    "mousse": "mousse dessert",
+    "maracuja": "passion fruit",
+    "maracujá": "passion fruit",
+    "batedeira": "stand mixer",
+    "mixer": "hand blender",
+    "termometro": "kitchen thermometer",
+    "termômetro": "kitchen thermometer",
     "cookies": "chocolate chip cookies",
     "biscoito": "cookies biscuits",
     "doce": "dessert sweet",
@@ -100,8 +111,7 @@ class ImageSelector:
         if categoria:
             queries.append((categoria.strip(), "pt"))
 
-        # 5. Fallback culinário temático
-        queries.append(("chocolate dessert", "en"))
+        # Não usar fallback genérico de chocolate: pode retornar foto de outro doce.
 
         # Deduplicação mantendo a ordem
         vistos = set()
@@ -128,6 +138,7 @@ class ImageSelector:
         faz o download seguro (com proteção SSRF) e persiste os metadados.
         """
         queries = self._gerar_queries(titulo, categoria, subcategoria, ingredientes)
+        verificacoes_visuais = 0
         
         # Filtra provedores ativos e disponíveis
         provedores_ativos = [p for p in self.providers if p.is_available()]
@@ -148,16 +159,57 @@ class ImageSelector:
                     if not candidatos:
                         continue
 
-                    # Filtra os candidatos válidos (horizontal e licença comercial)
+                    # Não selecionar cegamente o primeiro resultado do banco.
+                    # Confirmar por visão que a foto mostra o prato/equipamento pedido.
                     validos = [
-                        c for c in candidatos 
-                        if c.is_commercial_friendly and c.is_horizontal
+                        c for c in candidatos
+                        if c.is_commercial_friendly and c.is_horizontal and c.width >= min_width
                     ]
-                    if not validos:
-                        validos = candidatos
-
-                    # Seleciona o melhor candidato
-                    escolhido: StandardImageResult = validos[0]
+                    escolhido: StandardImageResult | None = None
+                    descricao_alvo = (
+                        f"{titulo}. Categoria: {categoria}. Subcategoria: {subcategoria}. "
+                        f"Ingredientes principais: {', '.join((ingredientes or [])[:8])}."
+                    )
+                    hosts_por_provedor = {
+                        "pixabay": ("pixabay.com", "cdn.pixabay.com"),
+                        "pexels": ("images.pexels.com",),
+                        "wikimedia": ("upload.wikimedia.org",),
+                        "openverse": (
+                            "upload.wikimedia.org", "images.unsplash.com",
+                            "live.staticflickr.com", "images.pexels.com", "cdn.pixabay.com",
+                        ),
+                    }
+                    for candidata in validos[:8]:
+                        if verificacoes_visuais >= 8:
+                            break
+                        hosts = hosts_por_provedor.get(candidata.provider, ())
+                        if not hosts:
+                            continue
+                        try:
+                            baixada = baixar_imagem_em_memoria(
+                                candidata.original_image_url, hosts_permitidos=hosts
+                            )
+                            verificacoes_visuais += 1
+                            correta, visao = verificar_correspondencia_visual(
+                                baixada.conteudo, baixada.mime, descricao_alvo
+                            )
+                            if correta:
+                                escolhido = candidata
+                                logger.info(
+                                    "Capa confirmada visualmente: %s / %s",
+                                    candidata.provider, candidata.provider_image_id,
+                                )
+                                break
+                            logger.info(
+                                "Capa recusada por divergência visual: %s",
+                                visao.get("description") or visao.get("reason") or "sem confirmação",
+                            )
+                        except Exception as exc:
+                            logger.warning("Candidata de capa recusada (%s)", type(exc).__name__)
+                    if escolhido is None:
+                        if verificacoes_visuais >= 8:
+                            return None
+                        continue
 
                     slug_base = re.sub(r"[^\w-]", "-", titulo.lower())[:30]
                     alt_texto = f"{titulo} pronto para servir"

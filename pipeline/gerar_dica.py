@@ -10,6 +10,9 @@ import hashlib
 import json
 import os
 import random
+import unicodedata
+
+import httpx
 from urllib.parse import urlparse
 from datetime import date
 from pathlib import Path
@@ -21,61 +24,104 @@ from agente_receitas.services.image_providers.pexels import PexelsProvider
 from agente_receitas.services.image_providers.pixabay import PixabayProvider
 from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services import llm_service
+from services.image_providers.vision import verificar_correspondencia_visual
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
 
 TOPICOS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "preparo": ("Preparo de doces", ("erros comuns", "passo a passo", "temperatura e ponto", "como corrigir")),
-    "montagem-e-apresentacao": ("Montagem e apresentação", ("acabamento", "embalagem", "fotografia de doces")),
-    "ornamentacao": ("Ornamentação", ("decoração com chocolate", "confeitos e coberturas", "técnicas de bico")),
-    "equipamentos-uso": ("Uso de equipamentos", ("cuidados e limpeza", "uso correto", "aproveitamento")),
-    "equipamentos-compra": ("Compra de equipamentos", ("o que priorizar", "iniciante ou profissional", "custo-benefício")),
-    "negocios": ("Negócios de doces", ("precificação", "atendimento e vendas", "organização da produção")),
+    "preparo": ("Preparo e organização da produção", (
+        "como organizar a bancada antes de começar a produção",
+        "higienização de utensílios e superfícies entre preparos",
+        "mise en place para produzir mais rápido e com menos erros",
+        "como armazenar ingredientes depois de abertos",
+        "como organizar geladeira e freezer para doces",
+        "controle de validade e identificação de potes",
+        "como evitar desperdício durante a produção",
+        "como planejar a produção por etapas",
+    )),
+    "montagem-e-apresentacao": ("Montagem, embalagem e apresentação", (
+        "como escolher embalagem para transportar doces sem danificar",
+        "como montar caixas presenteáveis para encomendas",
+        "como fotografar doces usando luz natural",
+        "como padronizar tamanho e acabamento dos produtos",
+        "como transportar sobremesas com segurança",
+    )),
+    "ornamentacao": ("Decoração e acabamento", (
+        "decoração simples com bicos de confeitar",
+        "como aplicar confeitos sem comprometer o acabamento",
+        "como fazer acabamento uniforme em bolos e tortas",
+        "como escolher cores e elementos para uma vitrine",
+        "técnicas de decoração que agilizam a produção",
+    )),
+    "equipamentos-uso": ("Uso e conservação de equipamentos", (
+        "como usar batedeira planetária sem sobrecarregar o motor",
+        "quando usar batedor globo, pá ou gancho na batedeira",
+        "como limpar e guardar a batedeira corretamente",
+        "como usar mixer de mão em cremes e ganaches",
+        "cuidados para aumentar a vida útil de balanças e utensílios",
+        "como identificar sinais de desgaste em equipamentos",
+        "como evitar superaquecimento durante o uso de equipamentos",
+    )),
+    "equipamentos-compra": ("Escolha de equipamentos e utensílios", (
+        "como escolher uma batedeira para o volume de produção",
+        "quais utensílios realmente ajudam quem está começando",
+        "como comparar capacidade, potência e garantia de equipamentos",
+        "como montar uma cozinha de confeitaria com orçamento limitado",
+        "quando vale a pena investir em um equipamento profissional",
+    )),
+    "negocios": ("Gestão, precificação e vendas de doces", (
+        "como calcular o preço de venda incluindo ingredientes, embalagem e energia",
+        "como calcular mão de obra e margem sem confundir faturamento com lucro",
+        "ideias de produtos de confeitaria para vender no Natal e no fim do ano",
+        "como montar um cardápio sazonal para festas de dezembro",
+        "como planejar combos e caixas de presente para encomendas",
+        "como calcular quantidade de produção com base nas encomendas",
+        "como organizar fluxo de caixa e compras de ingredientes",
+        "como divulgar produtos de fim de ano com antecedência",
+    )),
 }
 
 class DicaInvalida(ValueError):
     pass
 
 
-def escolher_topico(assunto: str | None, rng: random.Random | None = None) -> str:
+def escolher_topico(assunto: str | None, rng: random.Random | None = None, topicos_recentes: list[str] | None = None) -> str:
     if assunto and assunto != "automatico":
         if assunto not in TOPICOS:
             raise DicaInvalida(f"Assunto desconhecido '{assunto}'. Válidos: {', '.join(TOPICOS)}.")
         return assunto
-    return (rng or random).choice(list(TOPICOS))
+    bloqueados = {item for item in (topicos_recentes or [])[:3] if item in TOPICOS}
+    disponiveis = [item for item in TOPICOS if item not in bloqueados] or list(TOPICOS)
+    return (rng or random).choice(disponiveis)
 
 
-def montar_prompt(topico: str, angulo: str) -> str:
+def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None) -> str:
     rotulo = TOPICOS[topico][0]
-    return f"""Você é a editora culinária sênior da Chocolícia. Escreva em português brasileiro natural, claro e profissional.
-Tema: {rotulo}. Ângulo: {angulo}.
+    recentes = "\n".join(f"- {titulo}" for titulo in (titulos_recentes or [])[:12]) or "- Nenhum histórico recebido"
+    return f"""Você é a editora-chefe de conteúdo prático da Chocolícia.
+Tema editorial: {rotulo}. Pauta específica desta publicação: {angulo}.
+
+HISTÓRICO QUE NÃO PODE SER RECICLADO
+{recentes}
+- Não repita títulos, assuntos, exemplos centrais, equipamentos ou abordagens recentes.
+- Não transforme toda dica em conteúdo sobre chocolate ou temperagem.
+- Não publique sobre termômetro, temperagem ou leitura de temperatura, salvo se expressamente solicitado.
+- Varie entre organização e higiene da cozinha, mise en place, batedeira, mixer, balança, limpeza, armazenamento, estoque, precificação, mão de obra, margem, embalagens, vendas sazonais, Natal e fim de ano.
 
 ENTREGA EDITORIAL
-- Produza uma dica realmente útil, com orientação prática e explicação do motivo de cada cuidado.
-- O texto deve ter entre 300 e 500 palavras, sem introduções genéricas nem encerramentos promocionais.
-- Título específico, com a expressão de busca principal no início quando soar natural. Evite títulos vagos.
-- Resumo com 120 a 160 caracteres, explicando o benefício concreto para quem lê.
-- Corpo com 3 a 5 subtítulos H2. Cada subtítulo deve começar em uma linha própria, com uma linha em branco antes e depois.
-- Use uma lista numerada para passos práticos e marcadores para cuidados ou erros comuns.
-- Não use tabelas, colunas, HTML, blocos de código ou caracteres decorativos.
-- Não escreva títulos no meio de parágrafos. Preserve as quebras de linha do Markdown.
-- Prefira frases diretas, vocabulário de confeitaria usado no Brasil e parágrafos curtos.
-- Evite repetição, exageros, promessas absolutas, adjetivos vazios e frases como "eleve o nível das suas criações".
-- Não use travessões decorativos, emojis ou sequências de símbolos. Use pontuação simples.
+- Desenvolva exatamente a pauta acima; não a substitua por uma dica genérica de chocolate.
+- Produza 300 a 500 palavras úteis, com ações aplicáveis.
+- Título de 40 a 70 caracteres, específico e inédito em relação ao histórico.
+- Resumo de 120 a 160 caracteres.
+- Corpo com 3 a 5 subtítulos H2 em linhas próprias, passos numerados e cuidados em marcadores.
+- Não use tabelas, HTML, blocos de código ou caracteres decorativos.
+- Use português brasileiro natural, claro e direto.
 
-PRECISÃO TÉCNICA
-- Não invente temperaturas, tempos, proporções, capacidades, normas ou recomendações de segurança.
-- Só informe números técnicos quando forem sustentados por fonte confiável e identifique quando forem uma referência de fabricante ou produto específico.
-- Quando os valores variarem conforme o chocolate, equipamento ou método, explique a variação e oriente a consultar a ficha técnica e o manual correspondentes.
-- Não recomende calibração, imersão, limpeza ou uso de equipamento de forma que possa danificá-lo.
-- Se não houver segurança sobre um detalhe, omita o número e explique o princípio com precisão.
-
-SEO E LEITURA
-- Responda à dúvida principal já na introdução.
-- Distribua a palavra-chave principal naturalmente no título, no primeiro parágrafo e em pelo menos um subtítulo.
-- Use termos relacionados sem repetição artificial.
-- Estruture para leitura rápida em celular: subtítulos objetivos, parágrafos curtos e passos claros.
-- O texto precisa funcionar sozinho e ensinar algo que a pessoa consiga aplicar.
+PRECISÃO
+- Não invente temperaturas, tempos, proporções, capacidades, normas ou instruções de segurança.
+- Para equipamentos, respeite o manual do fabricante e não recomende limpeza ou manutenção que possa danificá-los.
+- Para precificação, diferencie custo, faturamento, margem e lucro e considere custos diretos e indiretos.
+- Para vendas sazonais, sugira ideias viáveis e planejamento, sem prometer resultados.
 
 Responda exatamente neste formato:
 TITULO: título de 40 a 70 caracteres
@@ -84,7 +130,50 @@ TEMPO_LEITURA: X min
 ===CORPO===
 corpo em Markdown, com subtítulos e listas em linhas separadas."""
 
+def _listar_dicas_recentes(base_url: str, limite: int = 50) -> list[dict]:
+    if not base_url:
+        raise DicaInvalida("SITE_BASE_URL não configurada para consultar o histórico editorial.")
+    try:
+        response=httpx.get(base_url.rstrip("/")+f"/api/tips?limit={limite}",
+                           headers={"Accept":"application/json"},timeout=15)
+        response.raise_for_status()
+        data=response.json()
+        items=data.get("items",[]) if isinstance(data,dict) else []
+        if not isinstance(items,list): raise ValueError("formato inesperado em /api/tips")
+        result=[]
+        for row in items:
+            if not isinstance(row,dict): continue
+            item=row.get("tip") if isinstance(row.get("tip"),dict) else row
+            title=str(item.get("title") or "").strip()
+            if title:
+                result.append({"title":title,"slug":str(item.get("slug") or ""),
+                    "topic_slug":str(row.get("topicSlug") or ""),
+                    "image_url":str(item.get("coverImageUrl") or "")})
+        return result
+    except Exception as exc:
+        raise DicaInvalida("Não foi possível ler o histórico de dicas; publicação interrompida para evitar repetição. "+type(exc).__name__) from exc
 
+
+def _consultas_imagem_dica(titulo: str) -> list[str]:
+    normalized=unicodedata.normalize("NFKD",titulo.lower()).encode("ascii","ignore").decode("ascii")
+    queries=[titulo.strip()]
+    mapping=[
+        ("mousse","mousse dessert"),("maracuja","passion fruit"),
+        ("batedeira planetaria","stand mixer baking"),("batedeira","electric mixer baking"),
+        ("mixer","hand blender pastry kitchen"),("higienizacao","cleaning sanitizing pastry kitchen"),
+        ("organizacao","organized pastry kitchen workstation"),("mise en place","pastry chef mise en place ingredients"),
+        ("precificacao","bakery pricing cost calculation"),("preco de venda","bakery pricing cost calculation"),
+        ("natal","christmas confectionery gift boxes"),("fim do ano","christmas dessert confectionery display"),
+        ("embalagem","pastry dessert packaging gift box"),("estoque","pastry kitchen ingredient storage"),
+        ("limpeza","clean pastry kitchen equipment"),("termometro","digital kitchen thermometer baking"),
+    ]
+    translated=[en for term,en in mapping if term in normalized]
+    if translated: queries.append(" ".join(translated))
+    result=[]; seen=set()
+    for query in queries:
+        if query and query.casefold() not in seen:
+            seen.add(query.casefold()); result.append(query)
+    return result
 
 
 def _recortar(texto: str, limite: int) -> str:
@@ -112,7 +201,7 @@ def _validar_arquivo_capa(url: str, provedor) -> dict:
     }
 
 
-def _cover_image_data(titulo: str, topico: str) -> dict:
+def _cover_image_data(titulo: str, topico: str, imagens_recentes: list[str] | None = None) -> dict:
     """Busca capa em provedores autorizados e valida licença, origem e arquivo real."""
     bruto = os.getenv("CHOCOLICIA_COVER_JSON", "").strip()
     if bruto:
@@ -161,68 +250,56 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
                 "verifiedFile": arquivo,
             },
         }
-    termos = {
-        "preparo": "chocolate confectionery preparation",
-        "montagem-e-apresentacao": "chocolate dessert presentation pastry",
-        "ornamentacao": "chocolate decoration pastry",
-        "equipamentos-uso": "chocolate tempering thermometer",
-        "equipamentos-compra": "chocolate confectionery kitchen tools",
-        "negocios": "artisan chocolate confectionery workspace",
-    }
-    query = termos.get(topico, "chocolate pastry preparation")
+    queries = _consultas_imagem_dica(titulo)
+    imagens_recentes = set(imagens_recentes or [])
     provedores = (PixabayProvider(), PexelsProvider())
     falhas: list[str] = []
+    verificacoes_visuais = 0
 
-    for provedor in provedores:
-        if not provedor.is_available():
-            falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
-            continue
-        try:
-            candidatas = provedor.search(query=query, limit=10, min_width=1280, lang="en")
-        except Exception as exc:
-            falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
-            continue
-
-        for candidata in candidatas:
-            if candidata.provider != provedor.name:
-                continue
-            licenca = classificar_licenca(candidata.provider, candidata.license, candidata.license_url)
-            if not licenca.aceita:
-                continue
-            imagem = urlparse(candidata.original_image_url or "")
-            origem = urlparse(candidata.original_page_url or "")
-            if imagem.scheme != "https" or not _dominio_corresponde(imagem.hostname, tuple(provedor.IMAGE_HOSTS)):
-                continue
-            dominio_origem = "pexels.com" if provedor.name == "pexels" else "pixabay.com"
-            if origem.scheme != "https" or not _dominio_corresponde(origem.hostname, (dominio_origem,)):
-                continue
-            if candidata.width < 1280 or candidata.height <= 0 or not candidata.is_horizontal:
-                continue
-            if not candidata.photographer or not candidata.attribution_text:
+    for query in queries:
+        for provedor in provedores:
+            if not provedor.is_available():
+                falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
                 continue
             try:
-                arquivo = _validar_arquivo_capa(candidata.original_image_url, provedor)
+                candidatas=provedor.search(query=query,limit=12,min_width=1280,lang="en")
             except Exception as exc:
-                falhas.append(f"{provedor.name}: arquivo recusado ({type(exc).__name__})")
+                falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
                 continue
-
-            alt = candidata.title.strip() or f"Imagem de apoio para a dica: {titulo}"
-            return {
-                "url": candidata.original_image_url,
-                "alt": _recortar(alt, 240),
-                "provenance": {
-                    "provider": candidata.provider,
-                    "providerImageId": candidata.provider_image_id,
-                    "sourcePageUrl": candidata.original_page_url,
-                    "author": candidata.photographer,
-                    "authorUrl": candidata.photographer_url or "",
-                    "license": candidata.license,
-                    "licenseUrl": candidata.license_url or "",
-                    "attributionText": candidata.attribution_text,
-                    "searchQuery": query,
-                    "verifiedFile": arquivo,
-                },
-            }
+            for candidata in candidatas:
+                if verificacoes_visuais >= 8:
+                    break
+                if candidata.provider != provedor.name or candidata.original_image_url in imagens_recentes:
+                    continue
+                licenca=classificar_licenca(candidata.provider,candidata.license,candidata.license_url)
+                if not licenca.aceita: continue
+                imagem=urlparse(candidata.original_image_url or "")
+                origem=urlparse(candidata.original_page_url or "")
+                if imagem.scheme!="https" or not _dominio_corresponde(imagem.hostname,tuple(provedor.IMAGE_HOSTS)): continue
+                dominio_origem="pexels.com" if provedor.name=="pexels" else "pixabay.com"
+                if origem.scheme!="https" or not _dominio_corresponde(origem.hostname,(dominio_origem,)): continue
+                if candidata.width<1280 or candidata.height<=0 or not candidata.is_horizontal: continue
+                if not candidata.photographer or not candidata.attribution_text: continue
+                try:
+                    baixada=baixar_imagem_em_memoria(candidata.original_image_url,hosts_permitidos=tuple(provedor.IMAGE_HOSTS))
+                    if baixada.largura<1280 or baixada.altura<=0 or baixada.largura<baixada.altura:
+                        raise DicaInvalida("arquivo sem dimensão horizontal adequada")
+                    verificacoes_visuais += 1
+                    aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,titulo)
+                    if not aprovada:
+                        falhas.append(f"{provedor.name}: imagem fora do assunto ({visao.get('description') or visao.get('reason') or 'não confirmada'})")
+                        continue
+                except Exception as exc:
+                    falhas.append(f"{provedor.name}: arquivo/visão recusado ({type(exc).__name__})")
+                    continue
+                arquivo={"width":baixada.largura,"height":baixada.altura,"mime":baixada.mime,"sha256":baixada.sha256}
+                alt=visao.get("description") or f"Imagem de {titulo}"
+                return {"url":candidata.original_image_url,"alt":_recortar(alt,240),
+                    "provenance":{"provider":candidata.provider,"providerImageId":candidata.provider_image_id,
+                    "sourcePageUrl":candidata.original_page_url,"author":candidata.photographer,
+                    "authorUrl":candidata.photographer_url or "","license":candidata.license,
+                    "licenseUrl":candidata.license_url or "","attributionText":candidata.attribution_text,
+                    "searchQuery":query,"verifiedFile":arquivo,"vision":visao}}
 
     detalhe = "; ".join(falhas) if falhas else "nenhuma candidata passou pelas validações"
     raise DicaInvalida(
@@ -231,7 +308,7 @@ def _cover_image_data(titulo: str, topico: str) -> dict:
     )
 
 
-def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: str) -> dict:
+def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: str, imagens_recentes: list[str] | None = None) -> dict:
     titulo = dados["titulo"].strip()
     corpo = dados["corpo"].strip()
     resumo_bruto = (dados.get("excerpt") or "").strip()
@@ -241,7 +318,7 @@ def montar_payload(dados: dict, topico: str, meta: dict, status: str, run_id: st
     if len(resumo) < 120:
         raise DicaInvalida("O resumo para SEO precisa ter entre 120 e 160 caracteres.")
 
-    capa = _cover_image_data(titulo, topico)
+    capa = _cover_image_data(titulo, topico, imagens_recentes)
     palavra_chave = " ".join(titulo.split()[:5]).strip(".,:;!?").lower()
     payload = {
         "title": titulo,
@@ -321,15 +398,22 @@ def validar_payload(payload: dict) -> None:
 def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_run: bool = False, publish: bool = False) -> dict:
     if target not in {"preview", "producao"}:
         raise DicaInvalida("target deve ser 'preview' ou 'producao'.")
-    topico = escolher_topico(assunto)
-    angulo = random.choice(TOPICOS[topico][1])
-    resposta = llm_service.gerar_texto_com_metadados("criacao", montar_prompt(topico, angulo))
-    dados = llm_service.parsear_resposta_padrao(resposta["texto"])
-    run_id = os.getenv("GITHUB_RUN_ID", "").strip() or str(uuid4())
-    phase = int(os.getenv("AGENT_PHASE", "0"))
+    base_url_historico=os.getenv("SITE_BASE_URL","").strip() or os.getenv(
+        "SITE_BASE_URL_PROD" if target=="producao" else "SITE_BASE_URL_PREVIEW",""
+    ).strip()
+    recentes=_listar_dicas_recentes(base_url_historico) if not assunto or assunto=="automatico" else []
+    titulos_recentes=[item["title"] for item in recentes]
+    topicos_recentes=[item["topic_slug"] for item in recentes]
+    imagens_recentes=[item["image_url"] for item in recentes if item.get("image_url")]
+    topico=escolher_topico(assunto,topicos_recentes=topicos_recentes)
+    angulo=random.choice(TOPICOS[topico][1])
+    resposta=llm_service.gerar_texto_com_metadados("criacao",montar_prompt(topico,angulo,titulos_recentes))
+    dados=llm_service.parsear_resposta_padrao(resposta["texto"])
+    run_id=os.getenv("GITHUB_RUN_ID","").strip() or str(uuid4())
+    phase=int(os.getenv("AGENT_PHASE","0"))
     # Publicação autônoma: o mesmo agente gera, valida regras determinísticas e publica.
     # Não há revisão humana nem segunda chamada de modelo.
-    payload = montar_payload(dados, topico, resposta, "published" if publish else "draft", run_id)
+    payload = montar_payload(dados, topico, resposta, "published" if publish else "draft", run_id, imagens_recentes)
     validar_payload(payload)
     payload["generationMeta"]["editorial"]["automated_validation"] = "passed"
     payload["generationMeta"]["editorial"]["publication_mode"] = "automatic"
