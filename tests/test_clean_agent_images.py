@@ -11,7 +11,10 @@ from chocolicia_agent.images import _to_webp, tip_queries, ImagePipelineError
 
 class ImagePipelineTests(unittest.TestCase):
     def test_tip_search_uses_only_title(self):
-        self.assertEqual(tip_queries("Como montar caixas presenteáveis"), ["Como montar caixas presenteáveis"])
+        queries=tip_queries("Como montar caixas presenteáveis")
+        self.assertIn("confectionery gift boxes handmade sweets packaging", queries)
+        self.assertIn("Como montar caixas presenteáveis", queries)
+        self.assertEqual(len(queries), 2)
 
     def test_converts_horizontal_photo_to_webp_with_hash(self):
         buffer=io.BytesIO()
