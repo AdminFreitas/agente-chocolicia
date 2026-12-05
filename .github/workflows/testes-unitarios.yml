@@ -37,6 +37,7 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_dica.py \
+            tests/test_pesquisa_editorial.py \
             tests/test_recipe_site_contract.py \
             tests/test_site_client.py \
             tests/test_llm_service.py \
