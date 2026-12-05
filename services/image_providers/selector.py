@@ -17,6 +17,7 @@ from services.image_providers.storage import baixar_e_processar_imagem
 from services.image_providers.database import registrar_imagem
 from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 from services.image_providers.vision import verificar_correspondencia_visual
+from services.image_providers.query_builder import build_recipe_image_queries
 
 logger = logging.getLogger(__name__)
 
@@ -86,43 +87,8 @@ class ImageSelector:
         """
         Retorna lista de tuplas (query, idioma), ordenadas por especificidade.
         """
-        queries: List[tuple[str, str]] = []
-
-        # 1. Título limpo em português
-        tokens = re.findall(r"[A-Za-zçÇãÃõÕáéíóúÁÉÍÓÚâêîôûÂÊÎÔÛ0-9]+", titulo)
-        tokens_relevantes = [t for t in tokens if t.lower() not in STOPWORDS and len(t) > 2]
-        if tokens_relevantes:
-            queries.append((" ".join(tokens_relevantes[:4]), "pt"))
-
-        # 2. Subcategoria se informada
-        if subcategoria:
-            queries.append((subcategoria.strip(), "pt"))
-
-        # 3. Tradução culinária para inglês para máxima cobertura
-        termos_en = []
-        for t in tokens_relevantes:
-            t_lower = t.lower()
-            if t_lower in DICIONARIO_CULINARIO_EN:
-                termos_en.append(DICIONARIO_CULINARIO_EN[t_lower])
-        if termos_en:
-            queries.append((" ".join(termos_en[:3]), "en"))
-
-        # 4. Categoria em português
-        if categoria:
-            queries.append((categoria.strip(), "pt"))
-
-        # Não usar fallback genérico de chocolate: pode retornar foto de outro doce.
-
-        # Deduplicação mantendo a ordem
-        vistos = set()
-        resultado = []
-        for q, lang in queries:
-            q_norm = q.lower().strip()
-            if q_norm and q_norm not in vistos:
-                vistos.add(q_norm)
-                resultado.append((q, lang))
-
-        return resultado
+        # Consultas específicas do prato e ingredientes antes de categorias genéricas.
+        return build_recipe_image_queries(titulo, categoria, subcategoria, ingredientes)o
 
     def buscar_e_armazenar_imagem(
         self,
