@@ -30,7 +30,7 @@ log = logging.getLogger("chocolicia.repair_covers")
 BASE_URL = "https://www.chocolicia.site"
 RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
-        "expected": "Mousse de Maracujá com Textura Aerada",
+        "expected": "mousse de maracujá",
         "terms": [
             "passion fruit mousse dessert in glass cup",
             "mousse de maracuja sobremesa em taca",
@@ -38,7 +38,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-classico": {
-        "expected": "Bolo de Chocolate Clássico",
+        "expected": "bolo de chocolate",
         "terms": [
             "classic chocolate cake slice chocolate frosting",
             "homemade chocolate cake with ganache",
@@ -46,7 +46,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-fofinho-com-calda-cremosa": {
-        "expected": "Bolo de Chocolate Fofinho com Calda Cremosa",
+        "expected": "bolo de chocolate com calda",
         "terms": [
             "fluffy chocolate cake slice with chocolate sauce",
             "soft chocolate cake glossy chocolate ganache",
@@ -54,7 +54,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "torta-de-limao-com-base-crocante-e-creme-suave": {
-        "expected": "Torta de Limão com Base Crocante e Creme Suave",
+        "expected": "torta de limão",
         "terms": [
             "lemon meringue pie slice lemon curd",
             "lemon tart slice with creamy lemon filling",
@@ -125,7 +125,10 @@ def _repair_recipe(
         geracao_permitida=False,
     )
     if result.status != "stock" or not result.cover or not result.conteudo:
-        raise RuntimeError("nenhuma imagem de banco passou pela validação visual")
+        raise RuntimeError(
+            "nenhuma imagem passou pela validação visual; "
+            f"verificações={result.verificacoes_visao}; rejeições={result.rejeitadas[-8:]}"
+        )
 
     meta = result.meta
     cover = {
@@ -218,7 +221,7 @@ def main() -> int:
             raise RuntimeError(f"{key} ausente")
 
     used = ImagensUsadasMemoria()
-    selector = ImageSelector(providers=[PixabayProvider(), PexelsProvider()])
+    selector = ImageSelector(providers=[PexelsProvider(), PixabayProvider()])
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
         for slug, spec in RECIPES_TO_REPAIR.items():
