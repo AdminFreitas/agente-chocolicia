@@ -97,7 +97,7 @@ def escolher_topico(assunto: str | None, rng: random.Random | None = None, topic
 
 def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None) -> str:
     rotulo = TOPICOS[topico][0]
-    recentes = "\\n".join(f"- {titulo}" for titulo in (titulos_recentes or [])[:12]) or "- Nenhum histórico recebido"
+    recentes = "\n".join(f"- {titulo}" for titulo in (titulos_recentes or [])[:12]) or "- Nenhum histórico recebido"
     return f"""Você é a editora-chefe de conteúdo prático da Chocolícia.
 Tema editorial: {rotulo}. Pauta específica desta publicação: {angulo}.
 
