@@ -282,6 +282,13 @@ class DicaFlowTests(unittest.TestCase):
                 [anterior],
             )
 
+    def test_reparo_falha_se_uma_dica_obrigatoria_nao_existir(self):
+        with patch.object(repair_published_covers, "_json", return_value={"items": []}):
+            with self.assertRaisesRegex(RuntimeError, "Dicas obrigatórias ausentes"):
+                repair_published_covers._repair_tips(
+                    SimpleNamespace(get=lambda *args, **kwargs: None), "token", [], set(),
+                )
+
     def test_topico_desconhecido_e_rejeitado(self):
         with self.assertRaises(gerar_dica.DicaInvalida):
             gerar_dica.gerar_dica("assunto-inexistente", dry_run=True)
