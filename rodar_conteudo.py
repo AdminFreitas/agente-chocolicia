@@ -53,7 +53,7 @@ def _listar_receitas_recentes(base_url: str) -> list[dict]:
         data = response.json()
         items = data.get("items", []) if isinstance(data, dict) else data
         if not isinstance(items, list):
-            return []
+            raise ValueError("A API de receitas retornou um histórico em formato inválido.")
         return [
             {
                 "title": str(item.get("title", "")).strip(),
