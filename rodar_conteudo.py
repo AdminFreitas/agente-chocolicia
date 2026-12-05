@@ -21,6 +21,7 @@ from agente_receitas.services.image_providers.storage import baixar_imagem_em_me
 from agente_receitas.integration.cliente_site import ClienteSite
 from agente_receitas.integration.contratos import ReceitaV1
 from services import llm_service
+from services.pesquisa_editorial import pesquisar_pauta
 from services.image_providers.vision import verificar_correspondencia_visual
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -152,7 +153,9 @@ def run(args: argparse.Namespace) -> dict:
         base_url = os.getenv("SITE_BASE_URL", "").strip()
         args.tema, args.subcategoria = _selecionar_pauta(args, base_url)
         logger.info("Pauta automática definida: tema=%s subcategoria=%s", args.tema, args.subcategoria)
+        pesquisa = pesquisar_pauta("receita", args.tema, args.subcategoria or "", args.assunto or "")
         prompt = prompt_for(args.tipo, args.tema, args.subcategoria, args.assunto)
+        prompt += "\\n\\n" + pesquisa["context"]
         resposta = llm_service.gerar_texto_com_metadados("criacao", prompt)
         generated = _json_da_resposta(resposta["texto"])
         modelo = f"{resposta.get('provedor', '')}:{resposta.get('modelo', '')}"[:120]
@@ -257,6 +260,7 @@ def run(args: argparse.Namespace) -> dict:
                     run_id=run_id,
                 )
                 payload["coverImageDataBase64"] = cover_image_data_base64
+                payload["generationMeta"]["sources"] = pesquisa["sources"]
                 break
             except ValueError as validation_error:
                 if tentativa_validacao >= 2:
@@ -292,6 +296,7 @@ def run(args: argparse.Namespace) -> dict:
             "payload": payload,
             "provider": provedor_atual,
             "model": modelo_atual,
+            "research": pesquisa,
         }
         result["meta_description"] = payload["excerpt"]
         if schema_org:
