@@ -138,7 +138,11 @@ def pesquisar_pauta(tipo: str, tema: str, subcategoria: str = "", assunto: str =
         resultados = response.json().get("results", [])
         for item in resultados:
             url = str(item.get("url") or "").strip()
+            title = str(item.get("title") or "").strip()
             host = _dominio(url)
+            # Não fabricar título de fonte a partir do domínio.
+            if not title:
+                continue
             fonte = next(
                 (f for f in fontes if _dominio_corresponde(host, f["dominio"])),
                 None,
@@ -149,15 +153,15 @@ def pesquisar_pauta(tipo: str, tema: str, subcategoria: str = "", assunto: str =
             bruto = str(item.get("raw_content") or item.get("content") or "").strip()
             if len(bruto) < 350 or INJECTION.search(bruto):
                 continue
-            fatos = _extrair_fatos(tema, str(item.get("title") or ""), url, bruto)
+            fatos = _extrair_fatos(tema, title, url, bruto)
             if not fatos:
                 continue
             coletadas[host] = {
-                "title": str(item.get("title") or host)[:240],
+                "title": title[:240],
                 "url": url,
                 "domain": host,
                 "source": (fonte or {}).get("id", "fonte-tecnica"),
-                "published_at": item.get("published_date"),
+                "published_at": item.get("published_date") if isinstance(item.get("published_date"), str) else None,
                 "consulted_at": consultado_em,
                 "facts": fatos,
                 "technical": tecnica,
