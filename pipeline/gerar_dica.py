@@ -191,7 +191,8 @@ def _consultas_imagem_dica(titulo: str) -> list[str]:
         ("geladeira","commercial pastry kitchen refrigerator organized"),("freezer","commercial bakery freezer storage"),
         ("validade","food date labels ingredient storage kitchen"),("conservacao","bakery equipment care maintenance"),
         ("manutencao","bakery mixer appliance maintenance cleaning"),("limpeza","clean pastry kitchen equipment"),
-        ("termometro","digital kitchen thermometer baking"),
+        ("derretedeira","commercial chocolate melting machine chocolate melter"),
+        ("termometro","digital kitchen thermometer measuring chocolate"),
     ]
     translated=[en for term,en in mapping if term in normalized]
     if translated: queries.append(" ".join(translated))
