@@ -125,19 +125,50 @@ class DicaInvalida(ValueError):
 
 
 def escolher_topico(assunto: str | None, rng: random.Random | None = None, topicos_recentes: list[str] | None = None) -> str:
+    historico = [item for item in (topicos_recentes or [])[:30] if item in TOPICOS]
+    bloqueados = set(historico[:3])
+    disponiveis = [item for item in TOPICOS if item not in bloqueados]
+    if not disponiveis:
+        raise DicaInvalida("Não há categoria editorial disponível fora do bloqueio das três últimas publicações.")
+
     if assunto and assunto != "automatico":
         if assunto not in TOPICOS:
             raise DicaInvalida(f"Assunto desconhecido '{assunto}'. Válidos: {', '.join(TOPICOS)}.")
+        if assunto in bloqueados:
+            frequencia = {item: historico.count(item) for item in disponiveis}
+            menor_uso = min(frequencia.values(), default=0)
+            equilibrados = [item for item in disponiveis if frequencia[item] == menor_uso]
+            substituto = (rng or random).choice(equilibrados or disponiveis)
+            print(
+                f"Categoria manual '{assunto}' substituída por '{substituto}': "
+                "a categoria solicitada está entre as três publicações mais recentes."
+            )
+            return substituto
         return assunto
-    historico = [item for item in (topicos_recentes or [])[:30] if item in TOPICOS]
-    bloqueados = set(historico[:3])
-    disponiveis = [item for item in TOPICOS if item not in bloqueados] or list(TOPICOS)
-    # Entre categorias que não apareceram nas três últimas publicações,
-    # priorizar as menos usadas no histórico de 30 para manter rotação editorial.
+
     frequencia = {item: historico.count(item) for item in disponiveis}
     menor_uso = min(frequencia.values(), default=0)
     equilibrados = [item for item in disponiveis if frequencia[item] == menor_uso]
     return (rng or random).choice(equilibrados or disponiveis)
+
+
+def _angulo_semelhante_recente(candidato: str, recentes: list[str], limite: float = 0.72) -> bool:
+    def tokens(valor: str) -> set[str]:
+        return {
+            token for token in re.findall(r"[a-z0-9áàâãéèêíìîóòôõúùûüç]+", unicodedata.normalize("NFKC", valor.casefold()))
+            if len(token) > 2
+        }
+    novos = tokens(candidato)
+    if not novos:
+        return True
+    for anterior in recentes:
+        antigos = tokens(anterior)
+        if not antigos:
+            continue
+        semelhanca = len(novos & antigos) / max(1, min(len(novos), len(antigos)))
+        if semelhanca >= limite:
+            return True
+    return False
 
 
 def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None) -> str:
@@ -617,8 +648,10 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     hashes_recentes=[item["image_sha256"] for item in recentes if item.get("image_sha256")]
     topico=escolher_topico(assunto,topicos_recentes=topicos_recentes)
     candidatos=list(TOPICOS[topico][1])
-    pautas_bloqueadas={p.casefold() for p in pautas_recentes}
-    candidatos=[p for p in candidatos if p.casefold() not in pautas_bloqueadas]
+    candidatos=[
+        pauta for pauta in candidatos
+        if not _angulo_semelhante_recente(pauta, pautas_recentes)
+    ]
     if not candidatos:
         raise DicaInvalida(f"Não há pauta inédita disponível na categoria {topico}; publicação bloqueada.")
     angulo=random.choice(candidatos)
