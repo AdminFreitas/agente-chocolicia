@@ -17,6 +17,11 @@ on:
           - equipamentos-compra
           - negocios
         default: automatico
+      tema:
+        description: "Tema editorial exato da dica; automatico escolhe pauta sazonal"
+        type: string
+        required: false
+        default: "automatico"
 
 permissions:
   contents: read
@@ -33,6 +38,7 @@ jobs:
       AGENT_ENABLED: "true"
       TARGET: producao
       ASSUNTO: ${{ inputs.assunto || 'automatico' }}
+      TEMA: ${{ inputs.tema || 'automatico' }}
       SITE_BASE_URL: https://www.chocolicia.site
       RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -63,7 +69,7 @@ jobs:
       - name: Instalar núcleo novo
         run: python -m pip install --upgrade pip && pip install -r requirements-clean.txt
       - name: Gerar e publicar dica
-        run: python rodar_novo_agente.py --tipo dica --assunto "$ASSUNTO"
+        run: python rodar_novo_agente.py --tipo dica --assunto "$ASSUNTO" --tema "$TEMA"
       - name: Registrar resultado
         if: always()
         run: |
