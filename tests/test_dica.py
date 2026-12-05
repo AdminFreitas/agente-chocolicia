@@ -88,7 +88,13 @@ class DicaFlowTests(unittest.TestCase):
         self.cover_validation = patch.object(
             gerar_dica,
             "_validar_arquivo_capa",
-            return_value={"width": 1600, "height": 1200, "mime": "image/jpeg", "sha256": "a" * 64},
+            return_value=(
+                SimpleNamespace(
+                    largura=1600, altura=1200, mime="image/jpeg",
+                    sha256="a" * 64, conteudo=b"imagem-de-teste",
+                ),
+                {"width": 1600, "height": 1200, "mime": "image/jpeg", "sha256": "a" * 64},
+            ),
         )
         self.cover_validation.start()
         self.addCleanup(self.cover_validation.stop)
@@ -102,6 +108,16 @@ class DicaFlowTests(unittest.TestCase):
         )
         self.cover_download.start()
         self.addCleanup(self.cover_download.stop)
+        self.webp = patch.object(
+            gerar_dica,
+            "preparar_imagem_webp_base64",
+            return_value=(
+                "a" * 128,
+                {"width": 1600, "height": 1200, "mime": "image/webp", "sha256": "b" * 64, "bytes": 512},
+            ),
+        )
+        self.webp.start()
+        self.addCleanup(self.webp.stop)
         self.cover_vision = patch.object(
             gerar_dica,
             "verificar_correspondencia_visual",
@@ -126,6 +142,7 @@ class DicaFlowTests(unittest.TestCase):
         self.assertEqual(self.llm_mock.call_count, 1)
         self.assertEqual(self.llm_mock.call_args.args[0], "criacao")
         self.assertEqual(payload["coverImageUrl"], COVER["sourceImageUrl"])
+        self.assertGreaterEqual(len(payload["coverImageDataBase64"]), 100)
         self.assertGreaterEqual(len(payload["content"]), 600)
         self.assertEqual(len(payload["agentIdempotencyKey"]), 64)
         self.assertNotIn("bodyMd", payload)
@@ -246,6 +263,18 @@ class DicaFlowTests(unittest.TestCase):
             topicos_recentes=["equipamentos-uso", "equipamentos-uso", "equipamentos-uso"],
         )
         self.assertNotEqual(topico, "equipamentos-uso")
+
+    def test_titulo_igual_ao_historico_recente_e_bloqueado(self):
+        dados = {
+            "titulo": "Como organizar a bancada de confeitaria",
+            "corpo": "Conteúdo técnico e prático sobre organização da bancada. " * 20,
+        }
+        with self.assertRaises(gerar_dica.DicaInvalida):
+            gerar_dica._validar_novidade_editorial(
+                dados, "preparo", "como organizar a bancada",
+                ["Como organizar a bancada de confeitaria"],
+                ["Conteúdo anterior sobre utensílios e ingredientes."],
+            )
 
     def test_busca_de_imagem_usa_o_assunto_real_e_nao_categoria_generica(self):
         consultas = gerar_dica._consultas_imagem_dica("Mousse de maracujá aerada")
