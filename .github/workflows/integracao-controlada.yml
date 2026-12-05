@@ -2,16 +2,16 @@ name: Integração controlada do novo agente (Production)
 # Execução isolada autorizada; limitada à branch de reconstrução.
 
 on:
-  push:
-    branches: [rebuild/clean-agent-core]
-    paths:
-      - ".github/workflows/integracao-controlada.yml"
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
 
 permissions:
   contents: read
 
 jobs:
   integration:
+    if: github.event.pull_request.head.ref == 'rebuild/clean-agent-core'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
