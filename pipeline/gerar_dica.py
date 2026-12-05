@@ -205,7 +205,7 @@ TITULO: título de 40 a 70 caracteres
 RESUMO: descrição de 120 a 160 caracteres
 TEMPO_LEITURA: X min
 ===CORPO===
-corpo em Markdown, com subtítulos e listas em linhas separadas.""" + (f"\\n\\n{pesquisa_contexto}" if pesquisa_contexto else "")
+corpo em Markdown, com subtítulos e listas em linhas separadas.""" + (f"\n\n{pesquisa_contexto}" if pesquisa_contexto else "")
 
 def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = None) -> list[dict]:
     if not base_url:
