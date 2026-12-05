@@ -11,6 +11,7 @@ não foram conferidos; as licenças próprias dos provedores são aceitas como
 instruído, mas isso deve ser revisto depois da conferência.
 """
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -44,6 +45,10 @@ def classificar_licenca(provedor: str, nome: str | None, url: str | None = None)
 
     if any(r in baixo for r in _RESERVADOS):
         return Licenca(False, "recusada", False, "direitos reservados")
+    if "sa" in toks and "cc" in toks and "by" in toks:
+        if os.getenv("CHOCOLICIA_ALLOW_CC_BY_SA", "").strip().lower() == "true":
+            return Licenca(True, "cc-by-sa", True, "CC BY-SA: derivado deve manter a mesma licença")
+        return Licenca(False, "recusada", False, "CC BY-SA exige autorização explícita para compartilhar o derivado sob a mesma licença")
     if _RESTRITIVOS & set(toks):
         return Licenca(False, "recusada", False, f"licença com restrição ({'/'.join(sorted(_RESTRITIVOS & set(toks)))})")
 
