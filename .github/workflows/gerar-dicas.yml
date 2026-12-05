@@ -1,5 +1,7 @@
 name: Gerar dica (Chocolícia)
 
+# O disparo no horário vem do Vercel Cron do site (workflow_dispatch com origem=agendador).
+# O schedule abaixo é reserva: o GitHub pode atrasá-lo em várias horas.
 # Publicação automática diária às 09:05, horário de Brasília (fora do início da hora).
 on:
   schedule:
@@ -7,6 +9,13 @@ on:
       timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
+      origem:
+        description: "agendador pula a execução se já houve publicação hoje"
+        type: choice
+        options:
+          - manual
+          - agendador
+        default: manual
       assunto:
         description: "Assunto da dica (automatico deixa o planejador escolher)"
         type: choice
@@ -65,18 +74,26 @@ jobs:
             echo "- Início (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verificar se já houve publicação hoje
+        id: hoje
+        if: github.event_name == 'schedule' || inputs.origem == 'agendador'
+        run: python3 scripts/ja_publicado_hoje.py dica
+
       - name: Setup Python
+        if: steps.hoje.outputs.pular != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
 
       - name: Instalar dependências
+        if: steps.hoje.outputs.pular != 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Gerar e publicar dica em Production
+        if: steps.hoje.outputs.pular != 'true'
         env:
           SITE_BASE_URL: https://www.chocolicia.site
           SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
@@ -103,7 +120,7 @@ jobs:
           fi
 
       - name: Arquivar resumo da execução
-        if: always()
+        if: always() && steps.hoje.outputs.pular != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: resumo-dica-${{ github.run_id }}
