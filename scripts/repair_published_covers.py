@@ -86,6 +86,18 @@ def _hash_existing_image(url: str) -> str:
     return baixar_imagem_em_memoria(url, hosts_permitidos=allowed_hosts).sha256
 
 
+def _sha256_from_cover_metadata(cover: dict[str, Any]) -> str:
+    """Obtém o hash do arquivo já persistido sem depender da URL temporária do provedor."""
+    for key in ("verifiedFile", "storage"):
+        record = cover.get(key)
+        if not isinstance(record, dict):
+            continue
+        sha = str(record.get("sha256") or "").strip().lower()
+        if len(sha) == 64 and all(char in "0123456789abcdef" for char in sha):
+            return sha
+    return ""
+
+
 def _register_existing_recipe_images(client: httpx.Client, token: str, used: ImagensUsadasMemoria) -> list[str]:
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     body = _json(client.get(f"{BASE_URL}/api/recipes?limit=24", headers=headers))
@@ -106,15 +118,29 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
             if not isinstance(cover, dict):
                 cover = {}
             listed = next((item for item in items if isinstance(item, dict) and str(item.get("slug") or "") == slug), {})
-            source_url = str(cover.get("sourceImageUrl") or listed.get("coverImageUrl") or listed.get("cover_image_url") or "")
+            source_url = str(
+                cover.get("sourceImageUrl")
+                or cover.get("originalSourceImageUrl")
+                or listed.get("coverImageUrl")
+                or listed.get("cover_image_url")
+                or ""
+            )
             provider = str(cover.get("provider") or "")
             provider_id = str(cover.get("providerImageId") or "")
             if not source_url:
                 raise RuntimeError("url_de_origem_da_capa_ausente")
-            # O site converte as capas de receitas para WebP antes de armazenar.
-            # Portanto, o SHA salvo no Blob não é comparável ao arquivo original;
-            # recalculamos o hash diretamente na URL de origem para deduplicar.
-            sha = _hash_existing_image(source_url)
+
+            # O site já baixou, validou e persistiu a imagem no Blob. O hash
+            # storage.sha256 (ou verifiedFile.sha256) é a referência durável
+            # do arquivo salvo. Não refaça o download de URLs Pixabay antigas:
+            # a documentação do provedor permite exibição temporária e proíbe
+            # hotlink permanente; essas URLs podem deixar de responder.
+            sha = _sha256_from_cover_metadata(cover)
+            if sha:
+                log.info("Hash da capa existente recuperado dos metadados persistidos: %s", slug)
+            else:
+                # Compatibilidade com registros legados sem hash persistido.
+                sha = _hash_existing_image(source_url)
             used.registrar(source_url, sha, provider or "unknown", provider_id)
         except Exception as exc:
             raise RuntimeError(
