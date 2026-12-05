@@ -85,7 +85,7 @@ def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,An
             payload["subcategorySlug"]=subcategory
         validate_recipe(payload)
         return payload
-    topic_slug=str(content.get("topicSlug") or topic)
+    topic_slug=topic
     payload={"title":title,"excerpt":content.get("excerpt") or "","content":str(content.get("content","")),
         "tipType":"dica","topicSlug":topic_slug,"coverImageUrl":cover_url,
         "coverImageAlt":str(content.get("coverImageAlt") or cover_alt)[:240],
@@ -107,10 +107,14 @@ def run(kind: str, topic: str="automatico", subcategory: str="") -> dict[str,Any
     selected=topic.strip() or "automatico"
     if kind=="dica":
         allowed={"preparo","montagem-e-apresentacao","ornamentacao","equipamentos-uso","equipamentos-compra","negocios"}
-        if selected=="automatico": selected="negocios"
+        if selected=="automatico":
+            selected=sorted(allowed)[datetime.now(timezone.utc).timetuple().tm_yday % len(allowed)]
         if selected not in allowed: raise ValueError("Assunto de dica inválido.")
     elif selected=="automatico":
-        selected="receita de confeitaria sazonal"
+        month=datetime.now(timezone.utc).month
+        selected=("receita de Natal para confeitaria" if month==12 else
+                  "sobremesa de verão para confeitaria" if month in (1,2) else
+                  "receita especial de confeitaria" )
     research=_research(selected,required=_is_sensitive(selected))
     prompt=_json_prompt(kind,selected,research,subcategory)
     generated,model=generate_json(prompt)
