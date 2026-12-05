@@ -169,3 +169,67 @@ def test_cliente_de_dicas_rejeita_http_200_sem_confirmacao_idempotente():
             raise AssertionError("HTTP 200 sem replay idempotente não pode ser tratado como nova publicação")
     finally:
         http.close()
+
+
+def _published_tip_client(api_status: int, idempotent: bool = False):
+    body = {
+        "tip": {"id": 101, "slug": "como-organizar-a-bancada", "status": "published"},
+        "idempotent": idempotent,
+    }
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/api/tips"
+        assert request.headers["Authorization"] == "Bearer integration-token"
+        return httpx.Response(api_status, json=body, request=request)
+
+    http = httpx.Client(transport=httpx.MockTransport(responder))
+    return ClienteSite(
+        "https://preview.example.com",
+        token_draft="integration-token",
+        fase=1,
+        cliente=http,
+    ), http
+
+
+def test_cliente_de_dicas_confirma_http_201_na_criacao():
+    client, http = _published_tip_client(201)
+    try:
+        result = client.criar_dica(
+            {"status": "published", "agentIdempotencyKey": "tip-execution-12345678"},
+            run_id="tip-execution-12345678",
+        )
+        assert result.situacao == "criado"
+        assert result.http_status == 201
+    finally:
+        http.close()
+
+
+def test_cliente_de_dicas_aceita_http_200_somente_em_replay_idempotente():
+    client, http = _published_tip_client(200, idempotent=True)
+    try:
+        result = client.criar_dica(
+            {"status": "published", "agentIdempotencyKey": "tip-execution-12345678"},
+            run_id="tip-execution-12345678",
+        )
+        assert result.situacao == "repetido"
+        assert result.http_status == 200
+    finally:
+        http.close()
+
+
+def test_cliente_de_dicas_rejeita_http_200_sem_confirmacao_idempotente():
+    client, http = _published_tip_client(200, idempotent=False)
+    try:
+        try:
+            client.criar_dica(
+                {"status": "published", "agentIdempotencyKey": "tip-execution-12345678"},
+                run_id="tip-execution-12345678",
+            )
+        except ErroSite as exc:
+            assert exc.http_status == 200
+            assert "esperado 201" in str(exc)
+        else:
+            raise AssertionError("HTTP 200 sem replay idempotente não pode ser tratado como nova publicação")
+    finally:
+        http.close()
