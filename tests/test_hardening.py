@@ -18,3 +18,13 @@ def test_active_entrypoints_do_not_import_site_database():
     import pipeline.gerar_dica  # noqa: F401
 
     assert "config.database" not in sys.modules
+
+
+def test_gemini_vision_retries_transient_provider_errors_only():
+    from services.image_providers.vision import _erro_transitorio
+
+    assert _erro_transitorio(RuntimeError("429 Too Many Requests"))
+    assert _erro_transitorio(RuntimeError("503 Service Unavailable"))
+    assert _erro_transitorio(RuntimeError("RESOURCE_EXHAUSTED"))
+    assert not _erro_transitorio(ValueError("invalid JSON response"))
+    assert not _erro_transitorio(RuntimeError("invalid API key"))
