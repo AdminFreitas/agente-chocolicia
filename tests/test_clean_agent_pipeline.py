@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import unittest
+from unittest.mock import patch
+
+from chocolicia_agent.pipeline import _build_payload
+
+
+class CleanPipelinePayloadTests(unittest.TestCase):
+    def cover_result(self):
+        raw=b"fake-webp-payload-for-unit-test-"*8
+        encoded=base64.b64encode(raw).decode()
+        url="https://images.pexels.com/photos/123/photo.webp"
+        meta={"provider":"pexels","page_url":"https://www.pexels.com/photo/123/",
+              "license_url":"https://www.pexels.com/license/","author":"Photographer",
+              "license":"Pexels License","attribution":"Photo by Photographer",
+              "width":1600,"height":1000,"title":"Confeitaria",
+              "verifiedFile":{"width":1600,"height":1000,"mime":"image/webp","sha256":hashlib.sha256(raw).hexdigest()},
+              "visualValidation":{"match":True,"confidence":0.95,"composition_ok":True,
+                  "contains_people":False,"contains_text_or_logo":False}}
+        return url,encoded,"Capa de confeitaria",meta,"image/webp"
+
+    @patch("chocolicia_agent.pipeline.find_cover")
+    def test_builds_published_recipe_payload(self, find_cover):
+        find_cover.return_value=self.cover_result()
+        content={"title":"Torta de nozes com doce de leite",
+          "excerpt":"Uma torta festiva com nozes e recheio cremoso de doce de leite.",
+          "category":"Tortas","subcategorySlug":"tortas-doces","ingredients":[
+            {"name":"Massa","items":[{"quantity":"200","unit":"g","name":"farinha"}]}],
+          "steps":[{"instruction":"Misture os ingredientes."},{"instruction":"Asse até firmar."}],
+          "prepTimeMin":25,"cookTimeMin":40,"servings":8,"difficulty":"Média"}
+        payload=_build_payload("receita","torta de nozes","tortas-doces",content,{"provider":"groq","model":"test-model"})
+        self.assertEqual(payload["status"],"published")
+        self.assertEqual(payload["subcategorySlug"],"tortas-doces")
+        self.assertEqual(payload["generationMeta"]["editorial"]["publication_mode"],"automatic")
+
+    @patch("chocolicia_agent.pipeline.find_cover")
+    def test_builds_published_tip_with_requested_topic(self, find_cover):
+        find_cover.return_value=self.cover_result()
+        content={"title":"Como montar caixas presenteáveis",
+          "excerpt":"Organize os produtos e proteja os doces na embalagem.",
+          "content":"Escolha uma caixa firme, organize os doces e confira o fechamento antes da entrega.",
+          "topicSlug":"preparo","coverImageAlt":"Caixa presenteável com doces de confeitaria"}
+        payload=_build_payload("dica","negocios","",content,{"provider":"gemini","model":"test-model"})
+        self.assertEqual(payload["status"],"published")
+        self.assertEqual(payload["topicSlug"],"negocios")
+        self.assertEqual(payload["generationMeta"]["editorial"]["automated_validation"],"passed")
+
+
+if __name__=="__main__":
+    unittest.main()
