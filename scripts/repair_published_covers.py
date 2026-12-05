@@ -33,7 +33,7 @@ log = logging.getLogger("chocolicia.repair_covers")
 BASE_URL = "https://www.chocolicia.site"
 RECIPES_TO_REPAIR = {
     "mousse-de-maracuja-com-textura-aerada": {
-        "expected": "mousse de maracujá",
+        "expected": "mousse cremosa e aerada de maracujá, em taça ou recipiente, com aparência de sobremesa de maracujá; não bolo, torta ou sobremesa de chocolate",
         "terms": [
             "mousse de maracujá",
             "mousse de maracuja Brazilian passion fruit dessert",
@@ -42,7 +42,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-classico": {
-        "expected": "bolo de chocolate",
+        "expected": "bolo clássico de chocolate, com massa visivelmente de chocolate e cobertura ou ganache; não bolo de frutas ou bolo claro",
         "terms": [
             "classic chocolate cake slice chocolate frosting",
             "homemade chocolate cake with ganache",
@@ -50,7 +50,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "bolo-de-chocolate-fofinho-com-calda-cremosa": {
-        "expected": "bolo de chocolate com calda",
+        "expected": "fatia ou bolo fofinho de chocolate com calda ou cobertura cremosa de chocolate claramente visível; não bolo seco sem calda ou bolo de outro sabor",
         "terms": [
             "fluffy chocolate cake slice with chocolate sauce",
             "soft chocolate cake glossy chocolate ganache",
@@ -58,7 +58,7 @@ RECIPES_TO_REPAIR = {
         ],
     },
     "torta-de-limao-com-base-crocante-e-creme-suave": {
-        "expected": "torta de limão",
+        "expected": "torta de limão com base de massa e recheio cremoso amarelo de limão, podendo ter merengue; não torta de maçã ou torta de outra fruta",
         "terms": [
             "lemon meringue pie slice lemon curd",
             "lemon tart slice with creamy lemon filling",
