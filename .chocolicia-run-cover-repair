@@ -1,1 +1,1 @@
-Reexecutar reparo das capas publicadas em Production com Gemini -> Groq -> OpenRouter, hash persistido e sem rebaixar para URLs externas antigas.
+Reexecutar reparo das capas publicadas em Production com Gemini -> Groq -> OpenRouter, validação do SHA-256 WebP persistido, histórico privado de dicas e correspondência visual específica. Disparado após PR #28. 2026-12-05T05:20:00Z
