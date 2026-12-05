@@ -1,0 +1,35 @@
+name: Testes da reconstrução Chocolícia v2
+
+on:
+  push:
+    branches:
+      - rebuild/clean-core
+    paths:
+      - "agent_v2/**"
+      - ".github/workflows/agent-v2-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agent_v2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: agent_v2/pyproject.toml
+      - name: Instalar pacote e dependências de teste
+        run: python -m pip install -e ".[test]"
+      - name: Verificar sintaxe
+        run: python -m compileall -q chocolicia_agent
+      - name: Executar testes
+        run: pytest
