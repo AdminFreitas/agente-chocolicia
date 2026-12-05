@@ -44,6 +44,11 @@ class Settings:
             raise ConfigurationError("Preview não pode apontar para o domínio Production.")
         if not token:
             raise ConfigurationError("RECIPES_AGENT_TOKEN ausente.")
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not gemini_key:
+            raise ConfigurationError("GEMINI_API_KEY é necessária para validar visualmente as capas.")
+        if not (os.getenv("PEXELS_API_KEY", "").strip() or os.getenv("PIXABAY_API_KEY", "").strip()):
+            raise ConfigurationError("Configure PEXELS_API_KEY ou PIXABAY_API_KEY para buscar capas.")
         if not any(os.getenv(key, "").strip() for key in (
             "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"
         )):
@@ -53,7 +58,7 @@ class Settings:
             site_base_url=base_url,
             site_token=token,
             target=target,
-            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            gemini_api_key=gemini_key,
             groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
             openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
             pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
