@@ -3,6 +3,11 @@ name: Gerar receita (Agente Chocolícia)
 # Horário em Brasília, fora do início da hora para reduzir atraso/descarte pelo scheduler.
 # O timezone é explícito para não depender de conversão manual para UTC.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".chocolicia-execucao-agora-20261204"
   schedule:
     - cron: "17 8 * * *"
       timezone: "America/Sao_Paulo"
