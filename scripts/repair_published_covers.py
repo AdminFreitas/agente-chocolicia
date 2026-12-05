@@ -27,6 +27,7 @@ from agente_receitas.services.image_providers import (
     WikimediaProvider,
 )
 from pipeline.gerar_dica import _cover_image_data
+from agente_receitas.services.image_providers.storage import baixar_imagem_em_memoria
 
 log = logging.getLogger("chocolicia.repair_covers")
 BASE_URL = "https://www.chocolicia.site"
@@ -79,6 +80,12 @@ def _json(response: httpx.Response) -> dict[str, Any]:
     return data
 
 
+def _hash_existing_image(url: str) -> str:
+    providers = (WikimediaProvider(), PexelsProvider(), PixabayProvider())
+    allowed_hosts = tuple({host for provider in providers for host in provider.IMAGE_HOSTS})
+    return baixar_imagem_em_memoria(url, hosts_permitidos=allowed_hosts).sha256
+
+
 def _register_existing_recipe_images(client: httpx.Client, token: str, used: ImagensUsadasMemoria) -> list[str]:
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     body = _json(client.get(f"{BASE_URL}/api/recipes?limit=24", headers=headers))
@@ -97,15 +104,18 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
             meta = recipe.get("generationMeta") or recipe.get("generation_meta") or {}
             cover = meta.get("cover") if isinstance(meta, dict) else None
             if not isinstance(cover, dict):
-                continue
+                raise RuntimeError("proveniencia_da_capa_ausente")
             storage = cover.get("storage") if isinstance(cover.get("storage"), dict) else {}
             receipt = cover.get("verifiedFile") if isinstance(cover.get("verifiedFile"), dict) else {}
             sha = str(receipt.get("sha256") or storage.get("sha256") or "")
             source_url = str(cover.get("sourceImageUrl") or "")
             provider = str(cover.get("provider") or "")
             provider_id = str(cover.get("providerImageId") or "")
-            if sha and provider:
-                used.registrar(source_url, sha, provider, provider_id)
+            if not source_url:
+                raise RuntimeError("url_de_origem_da_capa_ausente")
+            if not sha:
+                sha = _hash_existing_image(source_url)
+            used.registrar(source_url, sha, provider or "unknown", provider_id)
         except Exception as exc:
             raise RuntimeError(
                 f"Não foi possível verificar a imagem existente da receita {slug}: {type(exc).__name__}"
@@ -211,8 +221,13 @@ def _repair_tips(
         if not isinstance(cover_meta, dict):
             cover_meta = {}
         verified = cover_meta.get("verifiedFile") or {}
-        if isinstance(verified, dict) and verified.get("sha256"):
-            recent_image_hashes.add(str(verified["sha256"]))
+        sha = str(verified.get("sha256") or "") if isinstance(verified, dict) else ""
+        if image_url and not sha:
+            sha = _hash_existing_image(image_url)
+        if sha:
+            recent_image_hashes.add(sha)
+        elif image_url:
+            raise RuntimeError(f"Não foi possível calcular SHA-256 da capa existente da dica {tip.get('slug') or 'sem-slug'}.")
         slug = str(tip.get("slug") or "")
         if slug in TIPS_TO_REPAIR:
             by_slug[slug] = {
