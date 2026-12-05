@@ -240,3 +240,66 @@ def test_cliente_de_dicas_rejeita_http_200_sem_confirmacao_idempotente():
             raise AssertionError("HTTP 200 sem replay idempotente não pode ser tratado como nova publicação")
     finally:
         http.close()
+
+
+def _published_recipe_client(api_status: int, replay: bool = False):
+    request_payload = build_payload(
+        "receita", GENERATED, topic="Bolos de chocolate", cover=COVER,
+        model="gemini:flash", phase=1, publish=True,
+        subcategoria="bolos-de-chocolate", run_id="github-run-published",
+    )[0]
+    response_body = {
+        "id": 701,
+        "slug": request_payload["slug"],
+        "status": "published",
+    }
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/api/recipes"
+        assert request.headers["Authorization"] == "Bearer publish-token"
+        headers = {"Idempotent-Replay": "true"} if replay else {}
+        return httpx.Response(api_status, json=response_body, headers=headers, request=request)
+
+    http = httpx.Client(transport=httpx.MockTransport(responder))
+    client = ClienteSite(
+        "https://preview.example.com",
+        token_publish="publish-token",
+        fase=1,
+        cliente=http,
+    )
+    return client, http, request_payload
+
+
+def test_cliente_de_receitas_exige_http_201_para_nova_publicacao():
+    client, http, request_payload = _published_recipe_client(201)
+    try:
+        result = client.criar_receita(request_payload, run_id="github-run-published")
+        assert result.situacao == "criado"
+        assert result.http_status == 201
+    finally:
+        http.close()
+
+
+def test_cliente_de_receitas_aceita_http_200_somente_em_replay():
+    client, http, request_payload = _published_recipe_client(200, replay=True)
+    try:
+        result = client.criar_receita(request_payload, run_id="github-run-published")
+        assert result.situacao == "repetido"
+        assert result.http_status == 200
+    finally:
+        http.close()
+
+
+def test_cliente_de_receitas_rejeita_http_200_sem_confirmacao_de_replay():
+    client, http, request_payload = _published_recipe_client(200, replay=False)
+    try:
+        try:
+            client.criar_receita(request_payload, run_id="github-run-published")
+        except ErroSite as exc:
+            assert exc.http_status == 200
+            assert "esperado 201" in str(exc)
+        else:
+            raise AssertionError("HTTP 200 sem replay idempotente não confirma criação nova")
+    finally:
+        http.close()
