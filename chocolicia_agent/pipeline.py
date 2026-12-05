@@ -84,7 +84,7 @@ def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,An
             "coverImageAlt":str(content.get("coverImageAlt") or cover_alt)[:240],
             "imagePrompt":title,"coverImageVariants":{},"status":"published",
             "aiModel":model["provider"]+":"+model["model"],"generationMeta":generation_meta,
-            "agentIdempotencyKey":stable_idempotency_key("receita",topic,{"title":title,"content":content}),
+            "agentIdempotencyKey":stable_idempotency_key("receita",topic,{"title":title}),
             "agentTopicSlug":_slug(topic)})
         if subcategory:
             payload["subcategorySlug"]=subcategory
@@ -97,7 +97,7 @@ def _build_payload(kind: str, topic: str, subcategory: str, content: dict[str,An
         "coverImageDataBase64":cover_b64,"metaTitle":content.get("metaTitle") or title,
         "metaDescription":content.get("metaDescription") or content.get("excerpt") or "",
         "tags":content.get("tags") or [],"images":[],"status":"published","generationMeta":generation_meta,
-        "agentIdempotencyKey":stable_idempotency_key("dica",topic,{"title":title,"content":content}),
+        "agentIdempotencyKey":stable_idempotency_key("dica",topic,{"title":title}),
         "agentTopicSlug":topic_slug}
     validate_tip(payload)
     return payload
