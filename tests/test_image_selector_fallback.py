@@ -21,8 +21,13 @@ class FakeProvider:
 
 
 def candidate(provider, index):
-    image_host = "cdn.pixabay.com" if provider == "pixabay" else "images.pexels.com"
-    page_host = "pixabay.com" if provider == "pixabay" else "pexels.com"
+    hosts = {
+        "pixabay": ("cdn.pixabay.com", "pixabay.com"),
+        "pexels": ("images.pexels.com", "pexels.com"),
+        "openverse": ("images.unsplash.com", "openverse.org"),
+        "wikimedia": ("upload.wikimedia.org", "commons.wikimedia.org"),
+    }
+    image_host, page_host = hosts[provider]
     return StandardImageResult(
         provider=provider,
         provider_image_id=f"{provider}-{index}",
@@ -68,6 +73,34 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         self.assertEqual(segundo.calls, 1)
         self.assertIsNotNone(resultado)
         self.assertEqual(resultado["provider"], "pexels")
+
+
+    def test_tenta_os_quatro_provedores_antes_de_atingir_o_limite_global(self):
+        nomes = ("pixabay", "pexels", "openverse", "wikimedia")
+        provedores = [
+            FakeProvider(nome, [candidate(nome, indice) for indice in range(5)])
+            for nome in nomes
+        ]
+        seletor = ImageSelector()
+        seletor.providers = provedores
+
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        with patch(
+            "services.image_providers.selector.baixar_imagem_em_memoria",
+            return_value=baixada,
+        ), patch(
+            "services.image_providers.selector.verificar_correspondencia_visual",
+            return_value=(False, {"reason": "imagem incompatível"}),
+        ) as verificar:
+            resultado = seletor.buscar_e_armazenar_imagem(
+                titulo="Torta Holandesa",
+                categoria="Tortas",
+                baixar=False,
+            )
+
+        self.assertIsNone(resultado)
+        self.assertEqual([provider.calls for provider in provedores], [1, 1, 1, 1])
+        self.assertEqual(verificar.call_count, 20)
 
 
 if __name__ == "__main__":
