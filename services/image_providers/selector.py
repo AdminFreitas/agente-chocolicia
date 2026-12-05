@@ -88,7 +88,7 @@ class ImageSelector:
         Retorna lista de tuplas (query, idioma), ordenadas por especificidade.
         """
         # Consultas específicas do prato e ingredientes antes de categorias genéricas.
-        return build_recipe_image_queries(titulo, categoria, subcategoria, ingredientes)o
+        return build_recipe_image_queries(titulo, categoria, subcategoria, ingredientes)
 
     def buscar_e_armazenar_imagem(
         self,
