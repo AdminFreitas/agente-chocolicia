@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pipeline import gerar_dica
+from scripts import repair_published_covers  # noqa: F401
 from agente_receitas.services.image_providers.base import StandardImageResult
 
 CORPO = """## Por que observar o ponto
