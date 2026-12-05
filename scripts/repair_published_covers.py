@@ -107,7 +107,9 @@ def _register_existing_recipe_images(client: httpx.Client, token: str, used: Ima
             if sha and provider:
                 used.registrar(source_url, sha, provider, provider_id)
         except Exception as exc:
-            log.warning("Não foi possível carregar proveniência de %s (%s)", slug, type(exc).__name__)
+            raise RuntimeError(
+                f"Não foi possível verificar a imagem existente da receita {slug}: {type(exc).__name__}"
+            ) from exc
     return [str(row.get("coverImageUrl") or "") for row in items if isinstance(row, dict) and row.get("coverImageUrl")]
 
 
@@ -170,28 +172,54 @@ def _repair_recipe(
     return result.cover["sourceImageUrl"]
 
 
-def _repair_tips(client: httpx.Client, token: str, recent_image_urls: list[str]) -> None:
-    rows = _json(client.get(f"{BASE_URL}/api/tips?limit=50")).get("items", [])
+def _repair_tips(
+    client: httpx.Client, token: str, recent_image_urls: list[str],
+    recent_image_hashes: set[str],
+) -> None:
+    rows = _json(client.get(
+        f"{BASE_URL}/api/tips?limit=50",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    )).get("items", [])
     if not isinstance(rows, list):
         raise ValueError("tips_list_contract_invalid")
     by_slug = {}
+    # Registrar primeiro todas as capas de dicas já publicadas, inclusive as que
+    # não estão no lote de reparo. A comparação usa URL e SHA-256 do arquivo.
     for row in rows:
         if not isinstance(row, dict):
             continue
         tip = row.get("tip") if isinstance(row.get("tip"), dict) else row
+        image_url = str(tip.get("coverImageUrl") or tip.get("cover_image_url") or "")
+        if image_url and image_url not in recent_image_urls:
+            recent_image_urls.append(image_url)
+        generation_meta = tip.get("generationMeta") or tip.get("generation_meta") or {}
+        cover_meta = generation_meta.get("cover") if isinstance(generation_meta, dict) else {}
+        if not isinstance(cover_meta, dict):
+            cover_meta = {}
+        verified = cover_meta.get("verifiedFile") or {}
+        if isinstance(verified, dict) and verified.get("sha256"):
+            recent_image_hashes.add(str(verified["sha256"]))
         slug = str(tip.get("slug") or "")
         if slug in TIPS_TO_REPAIR:
             by_slug[slug] = {
                 "title": str(tip.get("title") or ""),
-                "topic": str(row.get("topicSlug") or tip.get("topicSlug") or "equipamentos-uso"),
+                "topic": str(tip.get("topicSlug") or tip.get("topic_slug") or row.get("topicSlug") or "equipamentos-uso"),
+                "content": str(tip.get("content") or tip.get("body") or ""),
+                "excerpt": str(tip.get("excerpt") or tip.get("summary") or ""),
+                "old_url": image_url,
             }
 
+    missing = sorted(slug for slug in TIPS_TO_REPAIR if slug not in by_slug or not by_slug[slug]["title"])
+    if missing:
+        raise RuntimeError("Dicas obrigatórias ausentes ou sem título: " + ", ".join(missing))
+
     for slug in sorted(TIPS_TO_REPAIR):
-        item = by_slug.get(slug)
-        if not item or not item["title"]:
-            log.warning("Dica alvo não encontrada: %s", slug)
-            continue
-        cover = _cover_image_data(item["title"], item["topic"], recent_image_urls)
+        item = by_slug[slug]
+        contexto = " ".join((item["title"], item["excerpt"], item["content"][:1800]))
+        cover = _cover_image_data(
+            item["title"], item["topic"], recent_image_urls,
+            sorted(recent_image_hashes), contexto,
+        )
         generation_meta = {
             "cover": cover["provenance"],
             "coverCorrection": {
@@ -210,8 +238,28 @@ def _repair_tips(client: httpx.Client, token: str, recent_image_urls: list[str])
             },
         )
         response.raise_for_status()
+        if cover["url"] == item["old_url"] or cover["provenance"]["verifiedFile"]["sha256"] in recent_image_hashes:
+            raise RuntimeError(f"A capa da dica {slug} não é nova ou reutiliza hash anterior.")
+
+        # Reconsultar a API: HTTP 2xx isolado não comprova que o registro mudou.
+        refreshed = _json(client.get(
+            f"{BASE_URL}/api/tips?limit=50",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )).get("items", [])
+        saved = None
+        for row in refreshed if isinstance(refreshed, list) else []:
+            if not isinstance(row, dict):
+                continue
+            candidate = row.get("tip") if isinstance(row.get("tip"), dict) else row
+            if str(candidate.get("slug") or "") == slug:
+                saved = candidate
+                break
+        saved_url = str((saved or {}).get("coverImageUrl") or (saved or {}).get("cover_image_url") or "")
+        if not saved or saved_url != cover["url"]:
+            raise RuntimeError(f"A API não confirmou a nova URL de capa da dica {slug}.")
         recent_image_urls.append(cover["url"])
-        log.info("Capa corrigida: dica %s -> %s", slug, response.status_code)
+        recent_image_hashes.add(cover["provenance"]["verifiedFile"]["sha256"])
+        log.info("Capa corrigida e confirmada: dica %s -> %s", slug, response.status_code)
 
 
 _LAST_VISION_CALL = 0.0
@@ -260,6 +308,10 @@ def main() -> int:
     )
     with httpx.Client(timeout=45, follow_redirects=True) as client:
         recent_urls = _register_existing_recipe_images(client, token, used)
+        recent_hashes: set[str] = set()
+        # Hashes das receitas vêm do registro persistido na memória de deduplicação;
+        # as dicas serão carregadas e adicionadas antes de selecionar qualquer capa.
+        recent_hashes.update(getattr(used, "_hashes", set()))
         failures = []
         for slug, spec in RECIPES_TO_REPAIR.items():
             try:
@@ -268,7 +320,7 @@ def main() -> int:
                 failures.append(f"receita:{slug}:{type(exc).__name__}")
                 log.exception("Falha ao corrigir receita %s: %s", slug, type(exc).__name__)
         try:
-            _repair_tips(client, token, recent_urls)
+            _repair_tips(client, token, recent_urls, recent_hashes)
         except Exception as exc:
             failures.append(f"dicas:{type(exc).__name__}")
             log.exception("Falha ao corrigir capas de dicas: %s", type(exc).__name__)
