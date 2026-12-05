@@ -22,7 +22,7 @@ def _settings(monkeypatch, **overrides):
         "GEMINI_API_KEY": "gemini-test",
         "GROQ_API_KEY": "",
         "OPENROUTER_API_KEY": "",
-        "PEXELS_API_KEY": "",
+        "PEXELS_API_KEY": "pexels-test",
         "PIXABAY_API_KEY": "",
         "TAVILY_API_KEY": "",
     }
@@ -134,3 +134,8 @@ def test_sensitive_content_requires_technical_search_key(monkeypatch):
     settings = _settings(monkeypatch)
     with pytest.raises(RuntimeError, match="TAVILY_API_KEY"):
         research_if_needed(settings, "Como conservar alimentos com segurança")
+
+
+def test_settings_requires_image_provider_key(monkeypatch):
+    with pytest.raises(ConfigurationError, match="PEXELS_API_KEY"):
+        _settings(monkeypatch, PEXELS_API_KEY="", PIXABAY_API_KEY="")
