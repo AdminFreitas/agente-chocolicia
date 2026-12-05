@@ -317,8 +317,13 @@ def _cover_image_data(
                 imagem=urlparse(candidata.original_image_url or "")
                 origem=urlparse(candidata.original_page_url or "")
                 if imagem.scheme!="https" or not _dominio_corresponde(imagem.hostname,tuple(provedor.IMAGE_HOSTS)): continue
-                dominio_origem="pexels.com" if provedor.name=="pexels" else "pixabay.com"
-                if origem.scheme!="https" or not _dominio_corresponde(origem.hostname,(dominio_origem,)): continue
+                dominios_origem = {
+                    "wikimedia": ("commons.wikimedia.org",),
+                    "pexels": ("pexels.com",),
+                    "pixabay": ("pixabay.com",),
+                }.get(provedor.name, ())
+                if not dominios_origem or origem.scheme != "https" or not _dominio_corresponde(origem.hostname, dominios_origem):
+                    continue
                 if candidata.width<1280 or candidata.height<=0 or not candidata.is_horizontal: continue
                 if not candidata.photographer or not candidata.attribution_text: continue
                 try:
