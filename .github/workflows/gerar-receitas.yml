@@ -1,28 +1,17 @@
 name: Gerar receita (Agente Chocolícia)
 
-# Disparo autonomo principal: GitHub Actions schedule, sem dependencia do Vercel Cron.
-# workflow_dispatch permanece disponivel para execucao manual e diagnostico.
-# Publicacao automatica diaria as 08:05 em America/Sao_Paulo.
 on:
   schedule:
-    - cron: "5 8 * * *"
-      timezone: "America/Sao_Paulo"
+    - cron: "5 11 * * *" # 08:05 America/Sao_Paulo
   workflow_dispatch:
     inputs:
-      origem:
-        description: "agendador pula a execução se já houve publicação hoje"
-        type: choice
-        options:
-          - manual
-          - agendador
-        default: manual
       tema:
-        description: "Deixe automatico para o agente escolher uma pauta inédita"
+        description: "Tema obrigatório da receita; automatico escolhe pauta sazonal"
         type: string
         required: false
         default: "automatico"
       subcategoria:
-        description: "Opcional; vazio permite que o agente escolha a subcategoria"
+        description: "Slug de subcategoria opcional"
         type: string
         required: false
         default: ""
@@ -31,124 +20,48 @@ permissions:
   contents: read
 
 concurrency:
-  group: agente-chocolicia-receitas
+  group: chocolicia-clean-recipe
   cancel-in-progress: false
 
 jobs:
-  receita:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
+      AGENT_ENABLED: "true"
       TARGET: producao
       TEMA: ${{ inputs.tema || 'automatico' }}
       SUBCATEGORIA: ${{ inputs.subcategoria || '' }}
-      AGENT_PHASE: "1"
-      AGENT_ENABLED: "true"
+      SITE_BASE_URL: https://www.chocolicia.site
+      RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-      SITE_BASE_URL: https://www.chocolicia.site
-      SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      SITE_TOKEN_PUBLISH: ${{ secrets.RECIPES_AGENT_TOKEN }}
-      RECIPES_AGENT_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Validar branch e credenciais de publicação
-        shell: bash
-        env:
-          SITE_TOKEN: ${{ secrets.RECIPES_AGENT_TOKEN }}
-          GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_KEY: ${{ secrets.GROQ_API_KEY }}
-          OPENROUTER_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::Os workflows de produção só podem executar na branch main."
-            exit 1
-          fi
-          if [[ -z "$SITE_TOKEN" ]]; then
-            echo "::error::Secret RECIPES_AGENT_TOKEN ausente nos Secrets do repositório GitHub."
-            exit 1
-          fi
-          if [[ -z "$GEMINI_KEY" && -z "$GROQ_KEY" && -z "$OPENROUTER_KEY" ]]; then
-            echo "::error::Configure pelo menos um Secret de IA: GEMINI_API_KEY, GROQ_API_KEY ou OPENROUTER_API_KEY."
-            exit 1
-          fi
-
-      - name: Registrar contexto do agendamento
-        shell: bash
-        run: |
-          {
-            echo "## Geração automática de receita"
-            echo "- Evento: ${GITHUB_EVENT_NAME}"
-            echo "- Agendamento: diariamente às 08:05 America/Sao_Paulo"
-            echo "- Run ID: ${GITHUB_RUN_ID}"
-            echo "- Commit: ${GITHUB_SHA}"
-            echo "- Início (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Verificar se já houve publicação hoje
-        id: hoje
-        if: github.event_name == 'schedule' || inputs.origem == 'agendador'
-        run: python3 scripts/ja_publicado_hoje.py receita
-
-      - name: Setup Python
-        if: steps.hoje.outputs.pular != 'true'
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-
-      - name: Instalar dependências
-        if: steps.hoje.outputs.pular != 'true'
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Gerar e publicar receita em Production
-        if: steps.hoje.outputs.pular != 'true'
-        run: python rodar_conteudo.py --tipo receita --tema "${TEMA}" --subcategoria "${SUBCATEGORIA}" --send --publish
-
-      - name: Registrar conclusão da execução
-        if: always()
+          cache: pip
+          cache-dependency-path: requirements-clean.txt
+      - name: Validar credenciais
         shell: bash
         run: |
-          {
-            echo "## Resultado da execução de receita"
-            echo "- Conclusão do job: ${{ job.status }}"
-            echo "- Run ID: ${GITHUB_RUN_ID}"
-            echo "- Commit: ${GITHUB_SHA}"
-            echo "- Finalizada (Brasília): $(TZ=America/Sao_Paulo date --iso-8601=seconds)"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ -f "output/${GITHUB_RUN_ID}.json" ]; then
-            python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          result_path = Path("output") / f"{os.environ['GITHUB_RUN_ID']}.json"
-          result = json.loads(result_path.read_text(encoding="utf-8"))
-          print(f"Resultado do agente: {result.get('status', 'desconhecido')}")
-          if result.get("error"):
-              print(f"Erro: {result['error']}")
-          response = result.get("site_response") or {}
-          if isinstance(response, dict):
-              for field in ("situacao", "http_status", "slug"):
-                  if response.get(field) is not None:
-                      print(f"{field}: {response[field]}")
-          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
-          with summary.open("a", encoding="utf-8") as output:
-              output.write(f"- Tema escolhido: {result.get('topic', 'não informado')}\n")
-              output.write(f"- Subcategoria: {result.get('subcategory', 'não informada')}\n")
-              output.write(f"- Receita: {((result.get('payload') or {}).get('title') or 'não gerada')}\n")
-              if isinstance(response, dict):
-                  output.write(f"- API: HTTP {response.get('http_status', 'não informado')}\n")
-                  output.write(f"- Situação: {response.get('situacao', 'não informada')}\n")
-          PY
-          fi
+          test -n "$RECIPES_AGENT_TOKEN" || { echo "::error::RECIPES_AGENT_TOKEN ausente"; exit 1; }
+          test -n "$PIXABAY_API_KEY$PEXELS_API_KEY" || { echo "::error::Configure PIXABAY_API_KEY ou PEXELS_API_KEY"; exit 1; }
+          test -n "$GEMINI_API_KEY$GROQ_API_KEY$OPENROUTER_API_KEY" || { echo "::error::Nenhum provedor de IA configurado"; exit 1; }
+      - name: Instalar núcleo novo
+        run: python -m pip install --upgrade pip && pip install -r requirements-clean.txt
+      - name: Gerar e publicar receita
+        run: python rodar_novo_agente.py --tipo receita --tema "$TEMA" --subcategoria "$SUBCATEGORIA"
+      - name: Registrar resultado
+        if: always()
+        run: |
+          echo "Workflow: receita" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "output/$GITHUB_RUN_ID-receita.json" ]; then cat "output/$GITHUB_RUN_ID-receita.json" >> "$GITHUB_STEP_SUMMARY"; fi
