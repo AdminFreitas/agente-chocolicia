@@ -647,6 +647,7 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     imagens_recentes=[item["image_url"] for item in recentes if item.get("image_url")]
     hashes_recentes=[item["image_sha256"] for item in recentes if item.get("image_sha256")]
     topico=escolher_topico(assunto,topicos_recentes=topicos_recentes)
+    assunto_solicitado = assunto if assunto and assunto != "automatico" else ""
     candidatos=list(TOPICOS[topico][1])
     candidatos=[
         pauta for pauta in candidatos
@@ -667,6 +668,8 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
         imagens_recentes, hashes_recentes,
     )
     payload["generationMeta"]["editorial"]["angle"] = angulo
+    payload["generationMeta"]["editorial"]["requested_topic"] = assunto_solicitado
+    payload["generationMeta"]["editorial"]["topic_substituted"] = bool(assunto_solicitado and assunto_solicitado != topico)
     validar_payload(payload)
     payload["generationMeta"]["editorial"]["automated_validation"] = "passed"
     payload["generationMeta"]["editorial"]["publication_mode"] = "automatic"
@@ -743,6 +746,8 @@ def main() -> int:
         f"- **Dica:** {payload.get('title', '')}",
         f"- **Slug:** {payload.get('slug', '')}",
         f"- **Tópico:** {payload.get('topicSlug', '')}",
+        f"- **Categoria solicitada:** {editorial.get('requested_topic') or 'automática'}",
+        f"- **Categoria substituída pela rotação:** {'sim' if editorial.get('topic_substituted') else 'não'}",
         f"- **Status enviado:** {payload.get('status', '')}",
         f"- **Modo de publicação:** {editorial.get('publication_mode', '')}",
         f"- **Validação automática:** {editorial.get('automated_validation', '')}",
