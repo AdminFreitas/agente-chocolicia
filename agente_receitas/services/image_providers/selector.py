@@ -87,7 +87,31 @@ class VerificadorVisao(Protocol):
 
 class SemVisao:
     def verificar(self, imagem, mime, esperado):
-        raise VisaoIndisponivel("PENDENTE: verificação por visão (o llm_service não suporta imagem)")
+        raise VisaoIndisponivel("Verificação visual indisponível; capa não pode ser aprovada.")
+
+
+class GeminiVerificadorVisao:
+    """Verificação visual real por Gemini; falha fechada quando a análise não está disponível."""
+
+    def verificar(self, imagem: bytes, mime: str, esperado: str) -> ResultadoVisao:
+        from services.image_providers.vision import verificar_correspondencia_visual
+
+        aprovado, detalhe = verificar_correspondencia_visual(imagem, mime, esperado)
+        if not aprovado:
+            return ResultadoVisao(
+                prato_correto=False,
+                sem_pessoas=detalhe.get("contains_people") is False,
+                sem_texto_ou_marca=detalhe.get("contains_text_or_logo") is False,
+                enquadramento_ok=detalhe.get("composition_ok") is True,
+                observacao=str(detalhe.get("description") or detalhe.get("reason") or "Imagem não confirmada"),
+            )
+        return ResultadoVisao(
+            prato_correto=True,
+            sem_pessoas=detalhe.get("contains_people") is False,
+            sem_texto_ou_marca=detalhe.get("contains_text_or_logo") is False,
+            enquadramento_ok=detalhe.get("composition_ok") is True,
+            observacao=str(detalhe.get("description") or "Correspondência visual confirmada"),
+        )
 
 
 class ImagensUsadas(Protocol):
