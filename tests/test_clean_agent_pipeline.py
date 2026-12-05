@@ -5,7 +5,7 @@ import hashlib
 import unittest
 from unittest.mock import patch
 
-from chocolicia_agent.pipeline import _build_payload, _is_sensitive, TIP_TOPIC_POOL
+from chocolicia_agent.pipeline import _build_payload, _is_sensitive, _sensitive_content_fields, _has_source_citations, TIP_TOPIC_POOL
 
 
 class CleanPipelinePayloadTests(unittest.TestCase):
@@ -51,7 +51,24 @@ class CleanPipelinePayloadTests(unittest.TestCase):
 
     def test_sensitive_topic_detection_is_specific(self):
         self.assertFalse(_is_sensitive("como conservar espátulas de confeitaria"))
+        self.assertFalse(_is_sensitive("assar a torta em temperatura do forno de 180 graus"))
         self.assertTrue(_is_sensitive("como armazenar recheios com segurança"))
+
+    def test_detects_only_sensitive_recipe_fields_not_oven_temperature(self):
+        generated={
+            "steps":[{"instruction":"Asse em temperatura do forno de 180 graus."}],
+            "storageNotes":"Mantenha o recheio refrigerado após o preparo."
+        }
+        fields=_sensitive_content_fields("receita",generated)
+        self.assertEqual(list(fields),["storageNotes"])
+
+    def test_each_sensitive_field_requires_its_own_source_citation(self):
+        research=[{"url":"https://www.gov.br/anvisa/guia"}]
+        self.assertTrue(_has_source_citations({"storageNotes":"Consulte https://www.gov.br/anvisa/guia"},research))
+        self.assertFalse(_has_source_citations({
+            "storageNotes":"Consulte https://www.gov.br/anvisa/guia",
+            "tips":"Mantenha refrigerado sem referência"
+        },research))
         self.assertIn("produtos de confeitaria para vender no Natal",TIP_TOPIC_POOL["negocios"])
 
 
