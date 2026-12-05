@@ -363,11 +363,9 @@ def _install_vision_rate_limit() -> None:
         if _LAST_VISION_CALL and elapsed < 16:
             time.sleep(16 - elapsed)
         _LAST_VISION_CALL = time.monotonic()
+        # O verificador já faz fallback Gemini -> Groq. Não repita a chamada
+        # inteira quando os dois provedores recusarem ou estiverem indisponíveis.
         approved, details = original(image, mime, subject)
-        if not approved and "ClientError" in str(details.get("reason", "")):
-            time.sleep(30)
-            approved, details = original(image, mime, subject)
-            _LAST_VISION_CALL = time.monotonic()
         return approved, details
 
     vision_module.verificar_correspondencia_visual = paced
@@ -380,7 +378,9 @@ def main() -> int:
         raise RuntimeError("RECIPES_AGENT_TOKEN ausente")
     if os.getenv("SITE_BASE_URL", BASE_URL).rstrip("/") != BASE_URL:
         raise RuntimeError("A correção aceita somente Production: https://www.chocolicia.site")
-    for key in ("GEMINI_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY"):
+    if not any(os.getenv(key, "").strip() for key in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY")):
+        raise RuntimeError("Configure GEMINI_API_KEY, GROQ_API_KEY ou OPENROUTER_API_KEY para a validação visual.")
+    for key in ("PIXABAY_API_KEY", "PEXELS_API_KEY"):
         if not os.getenv(key, "").strip():
             raise RuntimeError(f"{key} ausente")
 

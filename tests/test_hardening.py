@@ -30,6 +30,165 @@ def test_gemini_vision_retries_transient_provider_errors_only():
     assert not _erro_transitorio(RuntimeError("invalid API key"))
 
 
+def test_groq_vision_sends_inline_base64_and_parses_strict_json(monkeypatch):
+    import json
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [{
+                    "message": {
+                        "content": json.dumps({
+                            "match": True,
+                            "confidence": 0.93,
+                            "description": "Mousse de maracujá em uma taça",
+                            "contains_people": False,
+                            "contains_text_or_logo": False,
+                            "composition_ok": True,
+                        })
+                    }
+                }]
+            }
+
+    def fake_post(url, headers, json, timeout):
+        captured.update({"url": url, "headers": headers, "payload": json, "timeout": timeout})
+        return FakeResponse()
+
+    monkeypatch.setattr(vision.httpx, "post", fake_post)
+    approved, details = vision._verificar_groq(b"imagem", "image/jpeg", "mousse de maracujá em taça")
+
+    content = captured["payload"]["messages"][0]["content"]
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["payload"]["model"] == "qwen/qwen3.8-27b"
+    assert content[1]["image_url"]["url"] == "data:image/jpeg;base64,aW1hZ2Vt"
+    assert captured["payload"]["response_format"] == {"type": "json_object"}
+    assert approved is True
+    assert details["provider"] == "groq"
+
+
+def test_gemini_vision_falls_back_to_groq_only_when_gemini_unavailable(monkeypatch):
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(
+        vision,
+        "_verificar_gemini",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("429 RESOURCE_EXHAUSTED")),
+    )
+    monkeypatch.setattr(
+        vision,
+        "_verificar_groq",
+        lambda *_args: (True, {
+            "match": True, "confidence": 0.95, "description": "Mousse de maracujá",
+            "contains_people": False, "contains_text_or_logo": False,
+            "composition_ok": True, "provider": "groq",
+        }),
+    )
+
+    aprovado, detalhes = vision.verificar_correspondencia_visual(
+        b"imagem", "image/jpeg", "mousse de maracujá em taça",
+    )
+
+    assert aprovado is True
+    assert detalhes["provider"] == "groq"
+
+
+def test_gemini_valid_visual_rejection_does_not_get_overridden_by_groq(monkeypatch):
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    calls = []
+    monkeypatch.setattr(
+        vision,
+        "_verificar_gemini",
+        lambda *_args: (False, {
+            "match": False, "confidence": 0.2, "description": "Foto de bolo",
+            "contains_people": False, "contains_text_or_logo": False,
+            "composition_ok": True, "provider": "gemini",
+        }),
+    )
+    monkeypatch.setattr(vision, "_verificar_groq", lambda *_args: calls.append(True))
+
+    aprovado, detalhes = vision.verificar_correspondencia_visual(
+        b"imagem", "image/jpeg", "mousse de maracujá em taça",
+    )
+
+    assert aprovado is False
+    assert detalhes["provider"] == "gemini"
+    assert calls == []
+
+
+def test_vision_uses_openrouter_after_gemini_and_groq_fail(monkeypatch):
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
+    calls = []
+    monkeypatch.setattr(
+        vision, "_verificar_gemini",
+        lambda *_args: calls.append("gemini") or (_ for _ in ()).throw(RuntimeError("429")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_groq",
+        lambda *_args: calls.append("groq") or (_ for _ in ()).throw(RuntimeError("503")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_openrouter",
+        lambda *_args: calls.append("openrouter") or (True, {
+            "match": True, "confidence": 0.91, "description": "Mousse em taça",
+            "contains_people": False, "contains_text_or_logo": False,
+            "composition_ok": True, "provider": "openrouter",
+        }),
+    )
+
+    approved, details = vision.verificar_correspondencia_visual(
+        b"imagem", "image/jpeg", "mousse de maracujá em taça",
+    )
+
+    assert approved is True
+    assert details["provider"] == "openrouter"
+    assert calls == ["gemini", "groq", "openrouter"]
+
+
+def test_vision_fails_closed_when_all_providers_are_unavailable(monkeypatch):
+    from services.image_providers import vision
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
+    monkeypatch.setattr(
+        vision, "_verificar_gemini",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("429 RESOURCE_EXHAUSTED")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_groq",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("503 Unavailable")),
+    )
+    monkeypatch.setattr(
+        vision, "_verificar_openrouter",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("401 Unauthorized")),
+    )
+
+    aprovado, detalhes = vision.verificar_correspondencia_visual(
+        b"imagem", "image/jpeg", "mousse de maracujá em taça",
+    )
+
+    assert aprovado is False
+    assert "gemini:RuntimeError" in detalhes["providers"]
+    assert "groq:RuntimeError" in detalhes["providers"]
+    assert "openrouter:RuntimeError" in detalhes["providers"]
+
+
 def test_cover_repair_uses_persisted_hash_instead_of_expired_pixabay_url(monkeypatch):
     from scripts import repair_published_covers as repair
 
