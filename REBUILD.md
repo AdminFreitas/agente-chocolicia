@@ -1,24 +1,37 @@
 # Reconstrução do agente Chocolícia
 
-Esta branch isola a reconstrução. A branch `main`, o repositório do site e o Neon Production não são modificados por este trabalho.
+A reconstrução está isolada em `rebuild/clean-agent-core` e no PR #41. A `main`, o repositório do site e o Neon Production não foram modificados.
 
 ## Contratos confirmados no site
 
-- Receitas: `POST /api/recipes`, Bearer `RECIPES_AGENT_TOKEN`, idempotência por `agentIdempotencyKey`, resposta nova HTTP 201 e replay idêntico HTTP 200.
+- Receitas: `POST /api/recipes`, Bearer `RECIPES_AGENT_TOKEN`, idempotência por `agentIdempotencyKey`, resposta nova HTTP 201 e replay idêntico HTTP 200 com cabeçalho `Idempotent-Replay: true`.
 - Dicas: `POST /api/tips`, Bearer `TIPS_AGENT_TOKEN` ou fallback legado `RECIPES_AGENT_TOKEN`, tópico ativo obrigatório em `topicSlug`, chave de idempotência obrigatória.
 - Dicas publicadas precisam de `status=published`, metadados de validação automática, imagem licenciada e validada visualmente, bytes WebP verificados; o backend armazena a capa no Blob antes de gravar.
-- Leitura pública de dicas exige também `reviewStatus=approved` e `publishedAt`; o backend marca esses campos quando aceita publicação automática validada.
+- Leitura pública de dicas exige também `reviewStatus=approved` e `publishedAt`; o backend define esses campos ao aceitar publicação automática validada. Isso não é uma etapa de aprovação humana.
 - Nenhuma rota `/api/articles` faz parte do contrato.
 
-## Sequência da reconstrução
+## Implementação concluída nesta branch
 
-1. Isolar o novo núcleo e validar os contratos localmente sem chamadas de produção.
-2. Substituir a orquestração antiga por dois pipelines explícitos: receita e dica.
-3. Manter geração com fallback gratuito Gemini → Groq → OpenRouter; esgotamento de provedores deve falhar com diagnóstico, nunca inventar sucesso.
-4. Pesquisa opcional para receitas comuns e pautas de negócio; fonte técnica exigida apenas para afirmações sensíveis de segurança/conservação/validade.
-5. Imagens: pesquisa pelo título, download seguro, conversão WebP, validação visual e metadados de licença; o corpo da dica não pode contaminar a consulta da capa.
-6. Testes offline e CI antes de qualquer execução contra Production.
-7. Manter apenas os dois workflows de produção quando a nova implementação estiver comprovada. A publicação em Production só ocorre depois da validação do fluxo completo.
+- `chocolicia_agent/llm.py`: geração JSON com Gemini → Groq → OpenRouter, reparo de JSON malformado e fallback em falhas/rate limits.
+- `chocolicia_agent/images.py`: busca em Pixabay/Pexels, consultas derivadas do título, download HTTPS com verificação de host/IP e redirecionamentos, conversão WebP, hash SHA-256 e validação visual por IA. Dicas não usam o corpo do texto para definir a busca da capa.
+- `chocolicia_agent/pipeline.py`: pipelines independentes de receita e dica, pesquisa técnica somente quando o tema ou conteúdo contém afirmações sensíveis, exigência de fontes confiáveis e citação no conteúdo técnico.
+- `chocolicia_agent/contracts.py`: validação local dos campos, taxonomia, licença, autoria, WebP, hash, validação visual e publicação automática.
+- `chocolicia_agent/site_client.py`: publicação autenticada e confirmação explícita de idempotência.
+- `rodar_novo_agente.py`: entrada única utilizada pelos dois workflows.
+- Os dois workflows foram direcionados para o núcleo novo, mantêm os horários 08:05 e 09:05 de Brasília (11:05 e 12:05 UTC) e bloqueiam execução fora da branch `main`.
+
+## Testes
+
+Última execução offline no GitHub Actions: **16 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads e respostas HTTP 201/200 idempotente. Os testes não acessaram o site Production nem o Neon.
+
+O workflow de teste foi temporário e removido após a execução. A branch mantém exatamente os dois workflows de produção.
+
+## Pendências antes de substituir o agente
+
+1. Executar teste de integração controlado com os provedores reais e a API do site, usando as publicações de receita e dica já autorizadas, sem alterar diretamente o banco.
+2. Confirmar que as capas reais passam pela visão e são armazenadas pelo backend no Blob.
+3. Confirmar que os conteúdos publicados aparecem em `/receitas` e `/dicas`.
+4. Só então integrar o PR #41 na `main` e observar a primeira execução agendada. A publicação automática não é considerada comprovada antes disso.
 
 ## Regras de segurança
 
@@ -27,3 +40,4 @@ Esta branch isola a reconstrução. A branch `main`, o repositório do site e o 
 - Não publicar drafts, mocks ou conteúdo de teste.
 - Não considerar HTTP 200 sucesso sem confirmação explícita de replay idempotente.
 - Nunca imprimir tokens ou valores de Secrets nos logs.
+- Não mesclar nem ativar o novo agente em Production antes do teste de integração controlado.
