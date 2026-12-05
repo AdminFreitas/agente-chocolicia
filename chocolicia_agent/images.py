@@ -10,6 +10,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import re
 import os
 import socket
 from typing import Any
@@ -252,7 +253,8 @@ def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], st
             try:
                 candidates=search(query)
             except Exception as exc:
-                failures.append(f"{provider_name}:{type(exc).__name__}")
+                reason=re.sub(r"https?://\\S+","[url]",str(exc))[:120]
+                failures.append(f"{provider_name}:{type(exc).__name__}:{reason}")
                 continue
             for candidate in candidates[:4]:
                 if visual_checks >= 8:
@@ -277,7 +279,8 @@ def find_cover(title: str, kind: str) -> tuple[str, str, str, dict[str, Any], st
                         "visualValidation":vision,"verifiedFile":verified,"originalSourceImageUrl":image_url}
                     return image_url,base64.b64encode(webp).decode("ascii"),candidate.get("title") or title,cover,"image/webp"
                 except Exception as exc:
-                    failures.append(f"{provider_name}:{type(exc).__name__}")
+                    reason=re.sub(r"https?://\\S+","[url]",str(exc))[:120]
+                    failures.append(f"{provider_name}:{type(exc).__name__}:{reason}")
                     continue
                 if visual_checks >= 8:
                     break
