@@ -53,6 +53,10 @@ jobs:
       - name: Validar credenciais
         shell: bash
         run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Publicação em Production bloqueada fora da branch main."
+            exit 1
+          fi
           test -n "$RECIPES_AGENT_TOKEN" || { echo "::error::RECIPES_AGENT_TOKEN ausente"; exit 1; }
           test -n "$PIXABAY_API_KEY$PEXELS_API_KEY" || { echo "::error::Configure PIXABAY_API_KEY ou PEXELS_API_KEY"; exit 1; }
           test -n "$GEMINI_API_KEY$GROQ_API_KEY$OPENROUTER_API_KEY" || { echo "::error::Nenhum provedor de IA configurado"; exit 1; }
