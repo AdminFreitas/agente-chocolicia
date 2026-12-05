@@ -363,11 +363,9 @@ def _install_vision_rate_limit() -> None:
         if _LAST_VISION_CALL and elapsed < 16:
             time.sleep(16 - elapsed)
         _LAST_VISION_CALL = time.monotonic()
+        # O verificador já faz fallback Gemini -> Groq. Não repita a chamada
+        # inteira quando os dois provedores recusarem ou estiverem indisponíveis.
         approved, details = original(image, mime, subject)
-        if not approved and "ClientError" in str(details.get("reason", "")):
-            time.sleep(30)
-            approved, details = original(image, mime, subject)
-            _LAST_VISION_CALL = time.monotonic()
         return approved, details
 
     vision_module.verificar_correspondencia_visual = paced
