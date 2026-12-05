@@ -1,8 +1,9 @@
 """Evita publicação duplicada quando há mais de um gatilho automático no mesmo dia.
 
-O agendador externo (Vercel Cron) dispara no horário; o ``schedule`` do GitHub, que
-pode atrasar várias horas, fica como reserva. Este script grava ``pular=true`` em
-GITHUB_OUTPUT quando o site já tem publicação do tipo pedido na data de hoje (Brasília).
+Os workflows do GitHub Actions usam ``schedule`` como disparador autonomo principal.
+A verificacao tambem protege contra publicacao duplicada caso outro disparo (por exemplo,
+uma execucao manual ou um agendador legado) aconteca no mesmo dia. Este script grava
+``pular=true`` em GITHUB_OUTPUT quando o site ja tem publicacao do tipo pedido na data de hoje (Brasilia).
 
 Uso: python scripts/ja_publicado_hoje.py receita|dica
 """

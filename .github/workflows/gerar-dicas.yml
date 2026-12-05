@@ -1,8 +1,8 @@
 name: Gerar dica (Chocolícia)
 
-# O disparo no horário vem do Vercel Cron do site (workflow_dispatch com origem=agendador).
-# O schedule abaixo é reserva: o GitHub pode atrasá-lo em várias horas.
-# Publicação automática diária às 09:05, horário de Brasília (fora do início da hora).
+# Disparo autonomo principal: GitHub Actions schedule, sem dependencia do Vercel Cron.
+# workflow_dispatch permanece disponivel para execucao manual e diagnostico.
+# Publicacao automatica diaria as 09:05 em America/Sao_Paulo.
 on:
   schedule:
     - cron: "5 9 * * *"
