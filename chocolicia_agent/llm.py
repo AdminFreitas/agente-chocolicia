@@ -95,7 +95,9 @@ def generate_json(prompt: str, *, catalog_path: Path = DEFAULT_CATALOG,
                 errors.append(f"{provider}: {type(exc).__name__}")
                 if attempt == 0:
                     time.sleep(1.0)
-            except (KeyError, IndexError, ValueError, TypeError) as exc:
-                errors.append(f"{provider}: resposta inválida ({type(exc).__name__})")
+            except Exception as exc:
+                # Falha inesperada em SDK/transporte também aciona o próximo provedor.
+                # O texto da exceção pode conter dados internos; registrar só o tipo.
+                errors.append(f"{provider}: falha ({type(exc).__name__})")
                 break
     raise ProviderExhausted("Todos os provedores disponíveis falharam: " + "; ".join(errors))
