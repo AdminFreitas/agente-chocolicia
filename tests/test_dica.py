@@ -529,15 +529,31 @@ class DicaFlowTests(unittest.TestCase):
             ["como higienizar bicos e mangas de confeitar"],
         ))
 
-    def test_ausencia_de_pauta_inedita_interrompe_geracao(self):
-        with patch.object(gerar_dica, "_listar_dicas_recentes", return_value=[
-            {"title": f"Título {i}", "topic_slug": "preparo", "angle": angle}
-            for i, angle in enumerate(gerar_dica.TOPICOS["preparo"][1])
-        ]):
+    def test_ausencia_de_pauta_inedita_interrompe_geracao_apos_rotacao_manual(self):
+        # As três últimas publicações bloqueiam "preparo". A rotação escolhe
+        # "montagem-e-apresentacao" (primeira categoria disponível no empate),
+        # cuja lista inteira de ângulos também já consta no histórico.
+        historico = [
+            {"title": f"Publicação recente {i}", "topic_slug": "preparo", "angle": f"ângulo recente {i}"}
+            for i in range(3)
+        ]
+        historico.extend(
+            {
+                "title": f"Ângulo já publicado {i}",
+                "topic_slug": "preparo",
+                "angle": angle,
+            }
+            for i, angle in enumerate(gerar_dica.TOPICOS["montagem-e-apresentacao"][1])
+        )
+        with patch.object(gerar_dica, "_listar_dicas_recentes", return_value=historico):
             with patch.object(gerar_dica, "ClienteSite") as cliente:
-                with self.assertRaisesRegex(gerar_dica.DicaInvalida, "Não há pauta inédita"):
+                with self.assertRaisesRegex(
+                    gerar_dica.DicaInvalida,
+                    "Não há pauta inédita disponível na categoria montagem-e-apresentacao",
+                ):
                     gerar_dica.gerar_dica("preparo", dry_run=True)
             cliente.assert_not_called()
+            self.llm_mock.assert_not_called()
 
 
 if __name__ == "__main__":
