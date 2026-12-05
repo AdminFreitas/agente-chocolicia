@@ -254,6 +254,7 @@ class DicaFlowTests(unittest.TestCase):
         self.assertFalse(any("thermometer" in consulta for consulta in consultas))
 
     def test_historico_privado_recupera_topico_hash_e_angulo_editorial(self):
+        self.history.stop()
         resposta = SimpleNamespace(
             raise_for_status=lambda: None,
             json=lambda: {"items": [
