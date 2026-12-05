@@ -22,14 +22,14 @@ A reconstrução está isolada em `rebuild/clean-agent-core` e no PR #41. A `mai
 
 ## Testes
 
-Última execução offline no GitHub Actions: **17 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, consultas de capa, fallback de IA, montagem de payloads, detecção específica de temas sensíveis e respostas HTTP 201/200 idempotente. Esses testes não acessaram o site Production nem o Neon. Depois deles, foi iniciada uma integração controlada para as duas publicações previamente autorizadas. O primeiro run falhou sem publicar: a receita foi bloqueada porque o modelo não citou a fonte técnica exigida nas orientações sensíveis; a dica foi bloqueada porque nenhuma das imagens encontradas passou na validação. Um segundo run duplicado ainda está em andamento. As causas estão sendo corrigidas e nenhuma publicação foi confirmada.
+Última execução offline no GitHub Actions: **20 testes aprovados**, incluindo compilação de todos os módulos novos, contratos de receita/dica, hash de imagem, conversão WebP, rejeição de capas incompatíveis, fallback de IA, montagem de payloads, detecção de orientações técnicas sensíveis por campo e respostas HTTP 201/200 idempotente. Esses testes não acessaram o site Production nem o Neon. Depois deles, foi iniciada uma integração controlada para as duas publicações previamente autorizadas. O primeiro run terminou sem publicar: a receita foi bloqueada porque o conteúdo técnico não citou a URL da fonte no campo correspondente; a dica foi bloqueada porque os provedores de visão não conseguiram aprovar nenhuma capa. O segundo run foi disparado pelo evento de reabertura do PR e continua em execução sobre um commit anterior às últimas correções. Não iniciar outra integração até ele terminar e seu resultado ser verificado.
 
 O workflow de teste foi temporário e removido após a execução. A branch mantém exatamente os dois workflows de produção.
 
 ## Pendências antes de substituir o agente
 
-1. Aguardar o encerramento do segundo run da integração anterior.
-2. Repetir a integração controlada após as correções de citação técnica e diagnóstico/seleção de imagens.
+1. Aguardar o encerramento do segundo run legado e verificar se publicou algum dos dois conteúdos autorizados.
+2. Depois, executar uma única integração controlada com o commit atual, sem duplicar a chamada de produção.
 3. Confirmar que as capas reais passaram pela visão e foram armazenadas pelo backend no Blob.
 4. Confirmar que os conteúdos publicados aparecem em `/receitas` e `/dicas`.
 5. Só então integrar o PR #41 na `main` e observar a primeira execução agendada. A publicação automática não é considerada comprovada antes disso.
