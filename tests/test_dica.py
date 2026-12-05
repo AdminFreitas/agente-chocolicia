@@ -558,5 +558,20 @@ class DicaFlowTests(unittest.TestCase):
                 self.llm_mock.assert_not_called()
 
 
+    def test_falha_na_pesquisa_bloqueia_geracao_e_publicacao(self):
+        with patch.object(
+            gerar_dica,
+            "pesquisar_pauta",
+            side_effect=RuntimeError("Pesquisa insuficiente: fontes verificáveis ausentes"),
+        ) as pesquisar:
+            with patch.object(gerar_dica.llm_service, "gerar_texto_com_metadados") as gerar:
+                with patch.object(gerar_dica, "ClienteSite") as cliente:
+                    with self.assertRaisesRegex(RuntimeError, "Pesquisa insuficiente"):
+                        gerar_dica.gerar_dica("preparo", target="producao", dry_run=False, publish=True)
+        pesquisar.assert_called_once()
+        gerar.assert_not_called()
+        cliente.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
