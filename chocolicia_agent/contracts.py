@@ -1,0 +1,96 @@
+"""Validação local dos contratos públicos de ingestão do site Chocolícia.
+
+Este módulo valida estrutura e integridade antes da chamada HTTP. As regras
+canônicas continuam no backend do site; nenhuma regra local substitui o Zod.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+from urllib.parse import urlparse
+
+RECIPE_CATEGORIES = {
+    "Bolos", "Brigadeiros e docinhos", "Tortas", "Sobremesas",
+    "Chocolates", "Festas e buffet", "Datas especiais",
+}
+SUBCATEGORIES = {
+    "bolos-de-chocolate", "bolos-de-aniversario", "bolos-caseiros",
+    "bolos-recheados", "bolos-especiais", "brigadeiros", "docinhos",
+    "tortas-doces", "mousses", "trufas-e-bombons",
+    "docinhos-para-festa", "celebracoes",
+}
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+class ContractError(ValueError):
+    """Payload incompatível com a API pública do site."""
+
+
+def _https(value: Any, field: str) -> None:
+    parsed = urlparse(value if isinstance(value, str) else "")
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ContractError(f"{field} precisa ser uma URL HTTPS pública.")
+
+
+def validate_recipe(payload: dict[str, Any]) -> None:
+    required = ("title", "excerpt", "category", "coverImageUrl", "coverImageAlt",
+                "ingredients", "steps", "prepTimeMin", "servings", "difficulty",
+                "agentIdempotencyKey")
+    missing = [key for key in required if payload.get(key) in (None, "", [], {})]
+    if missing:
+        raise ContractError("Campos obrigatórios ausentes: " + ", ".join(missing))
+    if payload["category"] not in RECIPE_CATEGORIES:
+        raise ContractError("Categoria fora da taxonomia do site.")
+    sub = payload.get("subcategorySlug")
+    if sub and sub not in SUBCATEGORIES:
+        raise ContractError("Subcategoria fora da taxonomia do site.")
+    if len(str(payload["title"]).strip()) < 5 or len(str(payload["excerpt"]).strip()) < 20:
+        raise ContractError("Título ou resumo abaixo do mínimo do site.")
+    if not isinstance(payload["ingredients"], list) or not payload["ingredients"]:
+        raise ContractError("Receita sem seções de ingredientes.")
+    if not isinstance(payload["steps"], list) or len(payload["steps"]) < 2:
+        raise ContractError("Receita precisa de pelo menos duas etapas.")
+    if payload.get("status", "published") != "published":
+        raise ContractError("O agente de produção só envia status=published.")
+    if len(str(payload["agentIdempotencyKey"])) < 8:
+        raise ContractError("agentIdempotencyKey inválida.")
+    _https(payload["coverImageUrl"], "coverImageUrl")
+    if len(str(payload["coverImageAlt"]).strip()) < 8:
+        raise ContractError("Texto alternativo da capa muito curto.")
+
+
+def validate_tip(payload: dict[str, Any]) -> None:
+    required = ("title", "content", "topicSlug", "agentIdempotencyKey",
+                "coverImageUrl", "coverImageAlt", "coverImageDataBase64", "generationMeta")
+    missing = [key for key in required if payload.get(key) in (None, "", [], {})]
+    if missing:
+        raise ContractError("Campos obrigatórios ausentes: " + ", ".join(missing))
+    if len(str(payload["title"]).strip()) < 5 or len(str(payload["content"]).strip()) < 30:
+        raise ContractError("Título ou conteúdo abaixo do mínimo do site.")
+    if not SLUG_RE.fullmatch(str(payload["topicSlug"])):
+        raise ContractError("topicSlug inválido.")
+    if payload.get("status") != "published":
+        raise ContractError("O agente de produção só envia status=published.")
+    if len(str(payload["agentIdempotencyKey"])) < 8:
+        raise ContractError("agentIdempotencyKey inválida.")
+    _https(payload["coverImageUrl"], "coverImageUrl")
+    meta = payload["generationMeta"]
+    editorial = meta.get("editorial", {}) if isinstance(meta, dict) else {}
+    if editorial.get("automated_validation") != "passed" or editorial.get("publication_mode") != "automatic":
+        raise ContractError("Metadados não comprovam validação técnica automática.")
+    cover = meta.get("cover", {}) if isinstance(meta, dict) else {}
+    visual = cover.get("visualValidation", {}) if isinstance(cover, dict) else {}
+    verified = cover.get("verifiedFile", {}) if isinstance(cover, dict) else {}
+    for field in ("provider", "sourcePageUrl", "licenseUrl", "author", "license", "attributionText"):
+        if not cover.get(field):
+            raise ContractError(f"Metadado de imagem ausente: cover.{field}.")
+    _https(cover.get("sourcePageUrl"), "cover.sourcePageUrl")
+    _https(cover.get("licenseUrl"), "cover.licenseUrl")
+    if visual.get("match") is not True or float(visual.get("confidence", 0)) < 0.8:
+        raise ContractError("Imagem sem confirmação visual suficiente.")
+    if visual.get("composition_ok") is not True or visual.get("contains_people") is not False or visual.get("contains_text_or_logo") is not False:
+        raise ContractError("Imagem reprovada pela validação visual.")
+    if verified.get("mime") != "image/webp" or int(verified.get("width", 0)) < 1280:
+        raise ContractError("Arquivo de capa precisa ser WebP horizontal com largura mínima de 1280px.")
+    if not re.fullmatch(r"[a-f0-9]{64}", str(verified.get("sha256", ""))):
+        raise ContractError("Hash SHA-256 da capa inválido.")
