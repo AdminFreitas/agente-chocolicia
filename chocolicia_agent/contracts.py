@@ -82,10 +82,16 @@ def validate_recipe(payload: dict[str, Any]) -> None:
             raise ContractError("Arquivo de imagem não corresponde ao provedor.")
     verified = cover.get("verifiedFile", {})
     visual = cover.get("visualValidation", {})
-    if verified.get("mime") != "image/webp" or int(verified.get("width", 0)) < 1280:
+    if verified.get("mime") != "image/webp" or int(verified.get("width", 0)) < 1280 or int(verified.get("height", 0)) <= 0 or int(verified.get("width", 0)) < int(verified.get("height", 0)):
         raise ContractError("Arquivo de capa precisa ser WebP horizontal com largura mínima de 1280px.")
     if not re.fullmatch(r"[a-f0-9]{64}", str(verified.get("sha256", ""))):
         raise ContractError("Hash SHA-256 da capa inválido.")
+    try:
+        image_bytes = base64.b64decode(payload["coverImageDataBase64"], validate=True)
+    except Exception as exc:
+        raise ContractError("Bytes da capa não são Base64 válido.") from exc
+    if hashlib.sha256(image_bytes).hexdigest() != verified["sha256"]:
+        raise ContractError("Hash SHA-256 não corresponde aos bytes da capa.")
     try:
         image_bytes = base64.b64decode(payload["coverImageDataBase64"], validate=True)
     except Exception as exc:
