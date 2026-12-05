@@ -40,7 +40,8 @@ def _prompt_visual(assunto: str) -> str:
         "correspondem a termômetro, batedeira ou mixer. Para equipamentos, o equipamento "
         "específico deve estar claramente visível. Para organização, higiene ou mise en place, "
         "a bancada/cozinha/ingredientes descritos devem dominar a imagem. "
-        "contains_people=true se houver pessoa reconhecível ou mãos em destaque. "
+        "Não reprove mãos ou braços parcialmente visíveis quando estiverem demonstrando o uso correto do equipamento e não encobrirem o objeto principal. " +
+        "contains_people=true somente quando uma pessoa ou rosto dominar a composição, ou quando o corpo/mãos competirem com o equipamento como assunto principal. "
         "contains_text_or_logo=true se houver texto sobreposto, marca d'água ou logotipo. "
         "composition_ok=true somente se a foto for horizontal, nítida e adequada como capa. "
         "Julgue somente os pixels, nunca o nome do arquivo, URL ou texto alternativo. "
