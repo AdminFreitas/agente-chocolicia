@@ -10,7 +10,10 @@ def verificar_correspondencia_visual(imagem: bytes, mime: str, assunto: str) -> 
     try:
         from google import genai
         from google.genai import types
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=45_000),
+        )
         prompt = (
             "Você é um verificador rigoroso de fotografia editorial. Analise os pixels da imagem. "
             "Responda somente JSON válido com os campos: match (boolean), confidence (number), "
