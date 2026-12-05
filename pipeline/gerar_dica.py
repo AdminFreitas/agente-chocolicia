@@ -30,6 +30,7 @@ from agente_receitas.services.image_providers.storage import (
     preparar_imagem_webp_base64,
 )
 from services import llm_service
+from services.pesquisa_editorial import pesquisar_pauta
 from services.image_providers.query_builder import build_tip_image_queries
 from services.image_providers.vision import verificar_correspondencia_visual
 
@@ -171,7 +172,7 @@ def _angulo_semelhante_recente(candidato: str, recentes: list[str], limite: floa
     return False
 
 
-def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None) -> str:
+def montar_prompt(topico: str, angulo: str, titulos_recentes: list[str] | None = None, pesquisa_contexto: str | None = None) -> str:
     rotulo = TOPICOS[topico][0]
     recentes = "\n".join(f"- {titulo}" for titulo in (titulos_recentes or [])[:12]) or "- Nenhum histórico recebido"
     return f"""Você é a editora-chefe de conteúdo prático da Chocolícia.
@@ -204,7 +205,7 @@ TITULO: título de 40 a 70 caracteres
 RESUMO: descrição de 120 a 160 caracteres
 TEMPO_LEITURA: X min
 ===CORPO===
-corpo em Markdown, com subtítulos e listas em linhas separadas."""
+corpo em Markdown, com subtítulos e listas em linhas separadas.""" + (f"\n\n{pesquisa_contexto}" if pesquisa_contexto else "")
 
 def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = None) -> list[dict]:
     if not base_url:
@@ -656,7 +657,9 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     if not candidatos:
         raise DicaInvalida(f"Não há pauta inédita disponível na categoria {topico}; publicação bloqueada.")
     angulo=random.choice(candidatos)
-    resposta=llm_service.gerar_texto_com_metadados("criacao",montar_prompt(topico,angulo,titulos_recentes))
+    pesquisa = pesquisar_pauta("dica", angulo, assunto=topico)
+    prompt = montar_prompt(topico, angulo, titulos_recentes, pesquisa["context"])
+    resposta=llm_service.gerar_texto_com_metadados("criacao", prompt)
     dados=llm_service.parsear_resposta_padrao(resposta["texto"])
     _validar_novidade_editorial(dados, topico, angulo, titulos_recentes, historico_textual)
     run_id=os.getenv("GITHUB_RUN_ID","").strip() or str(uuid4())
@@ -670,6 +673,11 @@ def gerar_dica(assunto: str | None = "automatico", target: str = "preview", dry_
     payload["generationMeta"]["editorial"]["angle"] = angulo
     payload["generationMeta"]["editorial"]["requested_topic"] = assunto_solicitado
     payload["generationMeta"]["editorial"]["topic_substituted"] = bool(assunto_solicitado and assunto_solicitado != topico)
+    payload["generationMeta"]["editorial"]["research"] = {
+        "status": pesquisa["status"],
+        "sources": pesquisa["sources"],
+        "consulted_at": pesquisa["consulted_at"],
+    }
     validar_payload(payload)
     payload["generationMeta"]["editorial"]["automated_validation"] = "passed"
     payload["generationMeta"]["editorial"]["publication_mode"] = "automatic"

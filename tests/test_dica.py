@@ -70,6 +70,18 @@ class DicaFlowTests(unittest.TestCase):
         self.history = patch.object(gerar_dica, "_listar_dicas_recentes", return_value=[])
         self.history.start()
         self.addCleanup(self.history.stop)
+        self.research = patch.object(
+            gerar_dica,
+            "pesquisar_pauta",
+            return_value={
+                "status": "aprovada",
+                "sources": [{"title": "Fonte de teste", "url": "https://example.org/fonte", "domain": "example.org"}],
+                "consulted_at": "2026-12-05T00:00:00+00:00",
+                "context": "Fatos editoriais de teste, sem alegações técnicas.",
+            },
+        )
+        self.research.start()
+        self.addCleanup(self.research.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.output = patch.object(gerar_dica, "OUTPUT_DIR", Path(self.tmp.name))
@@ -556,6 +568,26 @@ class DicaFlowTests(unittest.TestCase):
                         gerar_dica.gerar_dica("preparo", dry_run=True)
                 cliente.assert_not_called()
                 self.llm_mock.assert_not_called()
+
+
+    def test_falha_na_pesquisa_bloqueia_geracao_e_publicacao(self):
+        with patch.dict(os.environ, {
+            "SITE_BASE_URL_PROD": "https://www.chocolicia.site",
+            "SITE_TOKEN_DRAFT_PROD": "production-test-token",
+            "SITE_TOKEN_PUBLISH_PROD": "production-test-token",
+        }):
+            with patch.object(
+                gerar_dica,
+                "pesquisar_pauta",
+                side_effect=RuntimeError("Pesquisa insuficiente: fontes verificáveis ausentes"),
+            ) as pesquisar:
+                with patch.object(gerar_dica.llm_service, "gerar_texto_com_metadados") as gerar:
+                    with patch.object(gerar_dica, "ClienteSite") as cliente:
+                        with self.assertRaisesRegex(RuntimeError, "Pesquisa insuficiente"):
+                            gerar_dica.gerar_dica("preparo", target="producao", dry_run=False, publish=True)
+        pesquisar.assert_called_once()
+        gerar.assert_not_called()
+        cliente.assert_not_called()
 
 
 if __name__ == "__main__":
