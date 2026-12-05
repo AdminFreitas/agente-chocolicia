@@ -29,13 +29,49 @@ class ImagePipelineError(RuntimeError):
     pass
 
 
+TIP_IMAGE_TERMS = (
+    ("caixas presenteaveis", "confectionery gift boxes handmade sweets packaging"),
+    ("caixas presenteáveis", "confectionery gift boxes handmade sweets packaging"),
+    ("bicos de confeitar", "pastry piping tips cake decorating"),
+    ("bancada", "organized pastry kitchen workbench baking utensils"),
+    ("fluxo de caixa", "small bakery cash flow bookkeeping ledger"),
+    ("precificar", "bakery product pricing ingredients calculator notebook"),
+    ("estoque", "bakery ingredients inventory organized pantry"),
+    ("fotografar doces", "confectionery dessert food photography natural light"),
+    ("vitrine", "bakery pastry display case cakes desserts"),
+    ("batedeira", "stand mixer pastry baking equipment"),
+    ("embalagem", "confectionery sweets gift packaging boxes"),
+    ("higienizacao", "clean pastry utensils kitchen workbench"),
+    ("higienização", "clean pastry utensils kitchen workbench"),
+    ("mise en place", "pastry chef organized ingredients mise en place"),
+)
+RECIPE_IMAGE_TERMS = (
+    ("torta de nozes", "walnut tart pie dulce de leche dessert"),
+    ("bolo de chocolate", "chocolate cake slice chocolate frosting"),
+    ("bolo de cenoura", "Brazilian carrot cake chocolate ganache"),
+    ("torta de limao", "Brazilian lemon tart meringue dessert"),
+    ("torta de limão", "Brazilian lemon tart meringue dessert"),
+    ("brigadeiro", "Brazilian chocolate brigadeiro truffles sprinkles"),
+    ("mousse de maracuja", "Brazilian passion fruit mousse dessert"),
+    ("mousse de maracujá", "Brazilian passion fruit mousse dessert"),
+    ("pudim", "Brazilian caramel flan pudding dessert"),
+)
+
+
+def _title_queries(title: str, terms: tuple[tuple[str, str], ...]) -> list[str]:
+    # Somente o título pode orientar a imagem; traduções são sinônimos editoriais do próprio título.
+    normalized = " ".join(title.lower().split())
+    mapped = [query for phrase, query in terms if phrase in normalized]
+    ordered = list(dict.fromkeys(mapped + ([title.strip()] if title.strip() else [])))
+    return ordered
+
+
 def tip_queries(title: str) -> list[str]:
-    # Não incluir corpo/contexto: exemplos secundários contaminavam a busca de capa.
-    return [title.strip()] if title.strip() else []
+    return _title_queries(title, TIP_IMAGE_TERMS)
 
 
 def recipe_queries(title: str) -> list[str]:
-    return [title.strip()] if title.strip() else []
+    return _title_queries(title, RECIPE_IMAGE_TERMS)
 
 
 def _public_https(url: str, allowed_hosts: tuple[str, ...]) -> None:
