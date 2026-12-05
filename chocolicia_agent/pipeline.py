@@ -8,6 +8,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -32,10 +33,17 @@ def _research(topic: str, *, required: bool) -> list[dict[str, str]]:
         response=httpx.post("https://api.tavily.com/search",json=body,timeout=25)
         response.raise_for_status()
         items=response.json().get("results",[])
-        results=[{"title":str(x.get("title",""))[:200],"url":str(x.get("url",""))[:1000],
-                 "content":str(x.get("content",""))[:1200]} for x in items if x.get("url")]
+        results=[]
+        trusted_domains=("gov.br","anvisa.gov.br","embrapa.br","fiocruz.br","who.int")
+        for item in items:
+            url=str(item.get("url",""))
+            host=(urlparse(url).hostname or "").lower()
+            trusted=any(host==domain or host.endswith("."+domain) for domain in trusted_domains)
+            if url and (not required or trusted):
+                results.append({"title":str(item.get("title",""))[:200],"url":url[:1000],
+                                "content":str(item.get("content",""))[:1200]})
         if required and not results:
-            raise RuntimeError("A pesquisa não encontrou fonte técnica confiável.")
+            raise RuntimeError("A pesquisa não encontrou fonte técnica confiável nos domínios permitidos.")
         return results
     except Exception as exc:
         if required: raise RuntimeError(f"Pesquisa técnica necessária indisponível ({type(exc).__name__}).") from exc
