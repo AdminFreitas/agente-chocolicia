@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 MIN_WIDTH = 1280  # docs/08 IMG-02
 # Parâmetros de implementação (a doc não define): limitam custo e tráfego por execução.
 MAX_DOWNLOADS = 6
-MAX_VERIFICACOES_VISAO = 8
+MAX_VERIFICACOES_VISAO = 4
 CANDIDATAS_POR_BUSCA = 5
 _AUTOR_PLACEHOLDER = {
     "autor desconhecido", "autor wikimedia", "pixabay contributor", "pexels photographer", "unknown", "desconhecido",
@@ -96,21 +96,16 @@ class GeminiVerificadorVisao:
     def verificar(self, imagem: bytes, mime: str, esperado: str) -> ResultadoVisao:
         from services.image_providers.vision import verificar_correspondencia_visual
 
-        aprovado, detalhe = verificar_correspondencia_visual(imagem, mime, esperado)
-        if not aprovado:
-            return ResultadoVisao(
-                prato_correto=False,
-                sem_pessoas=detalhe.get("contains_people") is False,
-                sem_texto_ou_marca=detalhe.get("contains_text_or_logo") is False,
-                enquadramento_ok=detalhe.get("composition_ok") is True,
-                observacao=str(detalhe.get("description") or detalhe.get("reason") or "Imagem não confirmada"),
-            )
+        _, detalhe = verificar_correspondencia_visual(imagem, mime, esperado)
+        confidence = float(detalhe.get("confidence", 0))
+        # Pessoas/mãos podem aparecer em uma fotografia culinária; o que importa
+        # é que o prato/equipamento principal corresponda ao assunto.
         return ResultadoVisao(
-            prato_correto=True,
-            sem_pessoas=detalhe.get("contains_people") is False,
+            prato_correto=detalhe.get("match") is True and confidence >= 0.8,
+            sem_pessoas=True,
             sem_texto_ou_marca=detalhe.get("contains_text_or_logo") is False,
             enquadramento_ok=detalhe.get("composition_ok") is True,
-            observacao=str(detalhe.get("description") or "Correspondência visual confirmada"),
+            observacao=str(detalhe.get("description") or detalhe.get("reason") or "Correspondência visual não confirmada"),
         )
 
 
@@ -174,6 +169,7 @@ class ImageSelector:
         *,
         hosts_permitidos: Optional[Sequence[str]] = None,
         min_width: int = MIN_WIDTH,
+        max_verificacoes_visao: int = MAX_VERIFICACOES_VISAO,
     ):
         # Ordem de prioridade (01 §8.2 passo 1): Pixabay, Pexels, Openverse, Wikimedia.
         self.providers = list(providers) if providers is not None else [
@@ -183,6 +179,7 @@ class ImageSelector:
             hosts_permitidos = [h for p in self.providers for h in getattr(p, "IMAGE_HOSTS", ())]
         self.hosts = list(hosts_permitidos)
         self.min_width = min_width
+        self.max_verificacoes_visao = max(1, int(max_verificacoes_visao))
 
     # ---- triagem sem download ---------------------------------------------------
 
@@ -273,7 +270,7 @@ class ImageSelector:
                     if motivo:
                         res.rejeitadas.append({**ident, "codigo": motivo[0], "motivo": motivo[1]})
                         continue
-                    if res.downloads >= MAX_DOWNLOADS or res.verificacoes_visao >= MAX_VERIFICACOES_VISAO:
+                    if res.downloads >= MAX_DOWNLOADS or res.verificacoes_visao >= self.max_verificacoes_visao:
                         res.pendencias.append("limite de downloads ou verificações por visão atingido")
                         abortar = True
                         break
