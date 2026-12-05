@@ -26,12 +26,17 @@ def _research(topic: str, *, required: bool) -> list[dict[str, str]]:
         if required: raise RuntimeError("Tavily é obrigatório para este tema técnico, mas TAVILY_API_KEY não está configurada.")
         return []
     try:
-        response=httpx.post("https://api.tavily.com/search",json={"api_key":key,"query":topic,
-            "search_depth":"basic","max_results":5,"include_answer":False},timeout=25)
+        body={"api_key":key,"query":topic,"search_depth":"advanced","max_results":8,"include_answer":False}
+        if required:
+            body["include_domains"]=["gov.br","anvisa.gov.br","embrapa.br","fiocruz.br","who.int"]
+        response=httpx.post("https://api.tavily.com/search",json=body,timeout=25)
         response.raise_for_status()
         items=response.json().get("results",[])
-        return [{"title":str(x.get("title",""))[:200],"url":str(x.get("url",""))[:1000],
+        results=[{"title":str(x.get("title",""))[:200],"url":str(x.get("url",""))[:1000],
                  "content":str(x.get("content",""))[:1200]} for x in items if x.get("url")]
+        if required and not results:
+            raise RuntimeError("A pesquisa não encontrou fonte técnica confiável.")
+        return results
     except Exception as exc:
         if required: raise RuntimeError(f"Pesquisa técnica necessária indisponível ({type(exc).__name__}).") from exc
         return []
@@ -118,6 +123,14 @@ def run(kind: str, topic: str="automatico", subcategory: str="") -> dict[str,Any
     research=_research(selected,required=_is_sensitive(selected))
     prompt=_json_prompt(kind,selected,research,subcategory)
     generated,model=generate_json(prompt)
+    if _is_sensitive(selected):
+        source_urls=[item["url"] for item in research]
+        if kind=="dica":
+            text_to_check=str(generated.get("content",""))
+        else:
+            text_to_check=json.dumps({k:generated.get(k) for k in ("storageNotes","tips","faq")},ensure_ascii=False)
+        if not any(url in text_to_check for url in source_urls):
+            raise RuntimeError("O conteúdo técnico não citou nenhuma das fontes confiáveis pesquisadas; publicação bloqueada.")
     payload=_build_payload(kind,selected,subcategory,generated,model)
     client=SiteClient()
     response=client.publish_recipe(payload) if kind=="receita" else client.publish_tip(payload)
