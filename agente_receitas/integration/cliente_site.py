@@ -535,6 +535,13 @@ class ClienteSite:
             )
 
         replay = resp.headers.get("idempotent-replay", "").lower() == "true"
+        esperado = 200 if replay else 201
+        if resp.status_code != esperado:
+            raise ErroSite(
+                f"API de receitas retornou HTTP {resp.status_code}; esperado {esperado}.",
+                http_status=resp.status_code,
+                request_id=todos_ids[-1],
+            )
         return RespostaCriacao(
             "repetido" if replay else "criado", resp.status_code, dados.get("id"), dados.get("slug"),
             dados.get("status"), dados.get("url"), todos_ids, len(todos_ids),
