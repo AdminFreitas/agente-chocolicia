@@ -1,1 +1,1 @@
-Reexecutar reparo das capas publicadas em Production com a correção do hash persistido (PR #25), sem rebaixar para URLs externas antigas.
+Reexecutar reparo das capas publicadas em Production com Gemini -> Groq -> OpenRouter, hash persistido e sem rebaixar para URLs externas antigas.
