@@ -1,1 +1,1 @@
-Reexecutar reparo das capas publicadas em Production usando o main atual, incluindo retentativas Gemini e imports corrigidos.
+Reexecutar reparo das capas publicadas em Production com a correção do hash persistido (PR #25), sem rebaixar para URLs externas antigas.
