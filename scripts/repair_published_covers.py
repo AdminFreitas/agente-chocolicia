@@ -110,10 +110,14 @@ TIP_VISUAL_BRIEFS = {
         "demonstrar a medição. Não usar foto genérica de barras, bombons ou sobremesas."
     ),
     "uso-da-derretedeira-de-chocolate-para-evitar-desperdicio": (
-        "Fotografia horizontal de uma derretedeira elétrica de chocolate ou máquina "
-        "profissional de derretimento, com cuba e chocolate derretido claramente visíveis. "
-        "O equipamento deve dominar a imagem. Não usar panela comum, barras, bombons ou "
-        "sobremesas sem a máquina."
+        "Fotografia horizontal do processo profissional de derretimento de chocolate em confeitaria. "
+        "Correspondência preferida: derretedeira elétrica profissional ou máquina de temperagem, "
+        "com cuba de inox e chocolate líquido claramente visíveis. Alternativa visual aceitável: "
+        "tigela ou cuba de inox com chocolate completamente derretido sendo mexido ou recolhido "
+        "em bancada profissional de confeitaria, mostrando claramente a operação de derretimento. "
+        "O chocolate líquido e o recipiente/equipamento devem dominar a composição. "
+        "Não aceitar barras sólidas, bombons, trufas, cookies, sobremesas prontas, embalagens "
+        "de chocolate, panelas vazias ou cozinhas genéricas."
     ),
 }
 
