@@ -20,6 +20,14 @@ def visual_payload(match=True):
 
 
 class VisionProviderFallbackTests(unittest.TestCase):
+    def test_prompt_aceita_alternativa_visual_equivalente_de_derretimento(self):
+        prompt = vision._prompt_visual(
+            "Derretedeira profissional ou tigela de inox com chocolate derretido em processo de preparo."
+        )
+        self.assertIn("alternativa visual equivalente", prompt)
+        self.assertIn("chocolate totalmente derretido", prompt)
+        self.assertIn("Barras sólidas", prompt)
+
     def test_indisponibilidade_de_todos_os_provedores_fica_explicita(self):
         env = {
             "GEMINI_API_KEY": "gemini-test",
