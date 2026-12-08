@@ -55,6 +55,8 @@ TIP_QUERIES = (
     ("batedor globo", "stand mixer wire whisk attachment baking equipment close up"),
     ("batedor raquete", "stand mixer flat beater paddle attachment mixing bowl"),
     ("batedor gancho", "stand mixer dough hook attachment stainless steel bowl"),
+    ("gancho na batedeira", "stand mixer dough hook attachment stainless steel bowl"),
+    ("pá ou gancho", "stand mixer flat beater paddle attachment mixing bowl"),
     ("utensilios", "pastry baking utensils organized on professional kitchen workbench"),
     ("acabamento uniforme", "smooth cake frosting finish offset spatula cake turntable"),
     ("confeitos", "cake decorating applying sprinkles close up pastry"),
@@ -73,11 +75,14 @@ TIP_QUERIES = (
     ("mousse de maracuja", "Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds"),
     ("mousse", "mousse dessert served in glass ramekin"),
     ("maracuja", "passion fruit dessert yellow pulp black seeds"),
-    ("derretedeira", "Photo Tempereuse"),
-    ("derretedeira", "electric chocolate melter machine"),
-    ("derretedeira", "professional chocolate melting tank"),
-    ("derretedeira", "chocolate tempering machine filled with melted chocolate"),
-    ("derretedeira", "commercial chocolate melting machine stainless steel bowl"),
+    # Consultas orientadas ao processo e aos equipamentos reais de derretimento.
+    # A alternativa "bowl/bain marie" mantém relação visual com a pauta quando
+    # o banco não indexa fotografias da máquina profissional específica.
+    ("derretedeira", "commercial chocolate melter with melted chocolate in stainless steel basin"),
+    ("derretedeira", "electric chocolate melting pot stainless steel bowl"),
+    ("derretedeira", "chocolate tempering machine liquid chocolate bowl"),
+    ("derretedeira", "melting chocolate in stainless steel bowl bain marie pastry kitchen"),
+    ("derretedeira", "professional chocolate melting equipment liquid couverture"),
     ("termometro", "digital probe kitchen thermometer"),
     ("termometro", "thermometer probe inserted into melted chocolate"),
     ("termometro", "digital probe food thermometer measuring chocolate in bowl"),

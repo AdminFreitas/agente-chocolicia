@@ -36,7 +36,26 @@ class ImageQueryBuilderTests(unittest.TestCase):
             queries[0],
             "pastry piping tips decorating buttercream cake close up",
         )
-        self.assertIn("pastry piping bag decorating cake frosting", queries)
+        # A busca usa somente o título; "manga de confeitar" aparece apenas no contexto secundário.
+        self.assertNotIn("pastry piping bag decorating cake frosting", queries)
+        self.assertIn("Como escolher bicos de confeitar para decorar bolos", queries)
+
+    def test_derretedeira_prioriza_equipamento_e_permite_processo_de_derretimento(self):
+        queries = build_tip_image_queries(
+            "Uso da derretedeira de chocolate para evitar desperdício",
+        )
+        self.assertEqual(
+            queries[:5],
+            [
+                "commercial chocolate melter with melted chocolate in stainless steel basin",
+                "electric chocolate melting pot stainless steel bowl",
+                "chocolate tempering machine liquid chocolate bowl",
+                "melting chocolate in stainless steel bowl bain marie pastry kitchen",
+                "professional chocolate melting equipment liquid couverture",
+            ],
+        )
+        self.assertNotIn("Photo Tempereuse", queries)
+        self.assertNotIn("chocolate bars", queries)
 
     def test_contexto_secundario_nao_desvia_busca_da_capa_do_titulo(self):
         titulo = "Como calcular o preço de venda dos doces"
