@@ -132,7 +132,7 @@ jobs:
           echo "- Manutenção de capas antigas: falhou; a publicação diária não foi bloqueada." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Gerar e publicar dica em Production
-        if: steps.hoje.outputs.pular != 'true'
+        if: steps.hoje.outputs.pular != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.corrigir_capas_historicas == true)
         env:
           SITE_BASE_URL: https://www.chocolicia.site
           SITE_TOKEN_DRAFT: ${{ secrets.RECIPES_AGENT_TOKEN }}
