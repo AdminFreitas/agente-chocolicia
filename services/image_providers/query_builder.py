@@ -55,6 +55,8 @@ TIP_QUERIES = (
     ("batedor globo", "stand mixer wire whisk attachment baking equipment close up"),
     ("batedor raquete", "stand mixer flat beater paddle attachment mixing bowl"),
     ("batedor gancho", "stand mixer dough hook attachment stainless steel bowl"),
+    ("gancho na batedeira", "stand mixer dough hook attachment stainless steel bowl"),
+    ("pá ou gancho", "stand mixer flat beater paddle attachment mixing bowl"),
     ("utensilios", "pastry baking utensils organized on professional kitchen workbench"),
     ("acabamento uniforme", "smooth cake frosting finish offset spatula cake turntable"),
     ("confeitos", "cake decorating applying sprinkles close up pastry"),
