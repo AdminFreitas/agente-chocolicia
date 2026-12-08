@@ -28,6 +28,11 @@ on:
           - equipamentos-compra
           - negocios
         default: automatico
+      corrigir_capas_historicas:
+        description: "Executar manutenção de capas já publicadas (não é necessário para gerar uma nova dica)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -114,8 +119,17 @@ jobs:
           pip install -r requirements.txt
 
       - name: Migrar capas antigas de dicas para Vercel Blob
-        if: steps.hoje.outputs.pular != 'true'
+        id: reparar_capas
+        if: github.event_name == 'workflow_dispatch' && inputs.corrigir_capas_historicas == true
+        continue-on-error: true
         run: python scripts/repair_published_covers.py --tips-only
+
+      - name: Registrar falha da manutenção de capas sem bloquear nova dica
+        if: steps.reparar_capas.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::A manutenção de capas históricas falhou. A geração da nova dica continuará normalmente."
+          echo "- Manutenção de capas antigas: falhou; a publicação diária não foi bloqueada." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Gerar e publicar dica em Production
         if: steps.hoje.outputs.pular != 'true'
