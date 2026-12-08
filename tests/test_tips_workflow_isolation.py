@@ -13,6 +13,7 @@ class TipsWorkflowIsolationTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "gerar-dicas.yml").read_text(encoding="utf-8")
         generator = workflow.split("- name: Gerar e publicar dica em Production", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: steps.hoje.outputs.pular != 'true'", generator)
+        self.assertIn("inputs.corrigir_capas_historicas == true", generator)
         self.assertNotIn("steps.reparar_capas", generator)
 
 
