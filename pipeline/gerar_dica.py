@@ -281,7 +281,13 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = 
 
 def _consultas_imagem_dica(titulo: str, contexto_visual: str = "") -> list[str]:
     """Prioriza objetos e cenas citados no título e no conteúdo da dica."""
-    return build_tip_image_queries(titulo, contexto_visual)
+    consultas = build_tip_image_queries(titulo, contexto_visual)
+    titulo_normalizado = unicodedata.normalize("NFKD", titulo.casefold()).encode("ascii", "ignore").decode("ascii")
+    if "derretedeira" in titulo_normalizado:
+        # Termo alternativo mantido por compatibilidade com o índice de fotos
+        # de equipamentos; as consultas em inglês específicas vêm logo depois.
+        consultas = ["Photo Tempereuse", *consultas]
+    return list(dict.fromkeys(consultas))
 
 
 
