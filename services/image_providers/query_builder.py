@@ -1,8 +1,8 @@
-"""Consultas de imagem semânticas para capas de receitas e dicas.
+"""Consultas semânticas para encontrar imagens que representem o assunto central.
 
-As consultas priorizam o objeto/prato que precisa aparecer na fotografia. Não
-usa categoria genérica como primeira opção, pois isso tende a trazer imagens
-decorativas sem relação com o conteúdo.
+As consultas específicas são tentadas antes de termos genéricos. O ranking de
+metadados apenas prioriza candidatas; a aprovação continua dependendo da
+verificação visual, licença, resolução e proveniência.
 """
 from __future__ import annotations
 
@@ -25,6 +25,32 @@ def _deduplicar(consultas: list[str]) -> list[str]:
             resultado.append(consulta)
     return resultado
 
+
+TRADUCOES = {
+    "bolo": "cake", "bolos": "cakes", "torta": "pie tart", "tortas": "tarts",
+    "trufa": "chocolate truffle", "trufas": "chocolate truffles",
+    "bombom": "chocolate bonbon", "brigadeiro": "Brazilian chocolate truffle",
+    "caramelo": "caramel", "salgado": "salted", "salgada": "salted",
+    "flor": "fleur", "sal": "salt", "chocolate": "chocolate", "leite": "milk",
+    "morango": "strawberry", "maracuja": "passion fruit", "limao": "lemon",
+    "cenoura": "carrot", "mousse": "mousse", "ganache": "ganache",
+    "biscoito": "cookie crust", "creme": "cream", "baunilha": "vanilla",
+    "pistache": "pistachio", "coco": "coconut", "nozes": "walnut",
+    "chantilly": "whipped cream", "suspiro": "meringue", "suspiros": "meringue",
+    "termometro": "thermometer", "batedeira": "stand mixer",
+    "mixer": "immersion blender", "balanca": "digital kitchen scale",
+    "bico": "piping nozzle", "bicos": "piping tips", "confeitar": "piping",
+    "bancada": "workbench", "organizar": "organized", "ingredientes": "ingredients",
+    "utensilios": "utensils", "limpeza": "cleaning", "embalagem": "packaging",
+    "derretedeira": "chocolate melter", "derreter": "melting",
+}
+STOPWORDS = {
+    "a", "as", "o", "os", "um", "uma", "uns", "umas", "de", "do", "da",
+    "dos", "das", "em", "no", "na", "nos", "nas", "por", "para", "com",
+    "sem", "sob", "sobre", "e", "ou", "que", "se", "como", "facil", "fácil",
+    "rapido", "rápido", "caseiro", "caseira", "delicioso", "deliciosa",
+    "receita", "passo", "tudo", "mais", "muito", "melhor",
+}
 
 TIP_QUERIES = (
     ("bicos de confeitar", "pastry piping tips decorating buttercream cake close up"),
@@ -75,9 +101,6 @@ TIP_QUERIES = (
     ("mousse de maracuja", "Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds"),
     ("mousse", "mousse dessert served in glass ramekin"),
     ("maracuja", "passion fruit dessert yellow pulp black seeds"),
-    # Consultas orientadas ao processo e aos equipamentos reais de derretimento.
-    # A alternativa "bowl/bain marie" mantém relação visual com a pauta quando
-    # o banco não indexa fotografias da máquina profissional específica.
     ("derretedeira", "commercial chocolate melter with melted chocolate in stainless steel basin"),
     ("derretedeira", "electric chocolate melting pot stainless steel bowl"),
     ("derretedeira", "chocolate tempering machine liquid chocolate bowl"),
@@ -88,9 +111,11 @@ TIP_QUERIES = (
     ("termometro", "digital probe food thermometer measuring chocolate in bowl"),
 )
 
-
 RECIPE_QUERIES = (
     ("torta holandesa", "Dutch cream pie chocolate ganache chocolate cookie crust dessert"),
+    ("trufa de caramelo salgado", "salted caramel chocolate truffles filled bonbons fleur de sel close up"),
+    ("trufa de caramelo", "salted caramel filled chocolate truffles caramel center"),
+    ("flor de sal", "fleur de sel salted caramel chocolate truffle close up"),
     ("mousse de maracuja", "Brazilian passion fruit mousse dessert glass yellow pulp"),
     ("bolo de cenoura", "Brazilian carrot cake chocolate ganache topping"),
     ("bolo de chocolate", "moist chocolate cake slice chocolate frosting"),
@@ -103,14 +128,18 @@ RECIPE_QUERIES = (
 )
 
 
-def build_tip_image_queries(title: str, context: str = "") -> list[str]:
-    """Gera consultas exclusivamente a partir do título editorial.
+def _traduzir_titulo(texto: str) -> str:
+    tokens = re.findall(r"[\wÀ-ÿ]+", _normalizar(texto))
+    traduzidos = []
+    for token in tokens:
+        if token in STOPWORDS or len(token) < 3:
+            continue
+        traduzidos.extend(TRADUCOES.get(token, token).split())
+    return " ".join(dict.fromkeys(traduzidos))
 
-    O corpo completo pode mencionar exemplos, contraindicações ou assuntos
-    secundários (por exemplo, banheiro, limpeza ou pessoas) que não devem
-    determinar a fotografia de capa. Usar esse contexto como fonte de termos
-    fazia a busca abandonar o tema principal e retornar imagens sem relação.
-    """
+
+def build_tip_image_queries(title: str, context: str = "") -> list[str]:
+    """Gera consultas focadas no assunto central; o corpo não injeta temas laterais."""
     titulo = " ".join(str(title or "").split()).strip()
     texto = _normalizar(titulo)
     correspondencias = [
@@ -120,7 +149,10 @@ def build_tip_image_queries(title: str, context: str = "") -> list[str]:
     ]
     correspondencias.sort(key=lambda item: (-item[0], item[1]))
     especificas = [query for _, _, query in correspondencias]
-    # O título literal permanece como último fallback; o corpo nunca amplia a busca.
+    traduzida = _traduzir_titulo(titulo)
+    if traduzida and len(traduzida.split()) >= 2:
+        especificas.append(traduzida + " professional pastry kitchen editorial photography")
+    # O título original fica por último e é pesquisado em pt-BR pelo chamador.
     return _deduplicar(especificas + ([titulo] if titulo else []))
 
 
@@ -131,21 +163,31 @@ def build_recipe_image_queries(
     ingredients: list[str] | None = None,
 ) -> list[tuple[str, str]]:
     texto = _normalizar(title)
-    specific = [(query, "en") for phrase, query in RECIPE_QUERIES if _normalizar(phrase) in texto]
-    ingredient_terms = [str(item).strip() for item in (ingredients or []) if str(item).strip()]
-    ingredient_query = " ".join(ingredient_terms[:4])
-    # Busca o prato exato antes de consultas amplas de categoria.
-    candidates = specific + ([(ingredient_query, "en")] if ingredient_query else [])
-    candidates += [(title, "pt")]
+    # Frases longas e distintivas vêm antes de palavras genéricas como "trufa".
+    especificas = [
+        (query, "en")
+        for phrase, query in RECIPE_QUERIES
+        if _normalizar(phrase) in texto
+    ]
+    ingredientes = [str(item).strip() for item in (ingredients or []) if str(item).strip()]
+    ingredientes_en = _traduzir_titulo(" ".join(ingredientes))
+    titulo_en = _traduzir_titulo(title)
+    candidatos = especificas
+    if titulo_en and len(titulo_en.split()) >= 2:
+        candidatos.append((titulo_en + " finished dessert close up", "en"))
+    if ingredientes_en and len(ingredientes_en.split()) >= 2:
+        candidatos.append((ingredientes_en + " dessert filling texture", "en"))
+    if title:
+        candidatos.append((title, "pt"))
     if subcategory:
-        candidates.append((subcategory, "pt"))
+        candidatos.append((subcategory, "pt"))
     if category:
-        candidates.append((category, "pt"))
-    result: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for query, lang in candidates:
+        candidatos.append((category, "pt"))
+    resultado: list[tuple[str, str]] = []
+    vistos: set[str] = set()
+    for query, lang in candidatos:
         key = _normalizar(query)
-        if query and key not in seen:
-            seen.add(key)
-            result.append((query, lang))
-    return result
+        if query and key not in vistos:
+            vistos.add(key)
+            resultado.append((query, lang))
+    return resultado[:8]
