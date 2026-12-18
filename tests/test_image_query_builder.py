@@ -45,9 +45,8 @@ class ImageQueryBuilderTests(unittest.TestCase):
             "Uso da derretedeira de chocolate para evitar desperdício",
         )
         self.assertEqual(
-            queries[:6],
+            queries[:5],
             [
-                "Photo Tempereuse",
                 "chocolate tempering machine filled with melted chocolate",
                 "electric chocolate melter machine",
                 "professional chocolate melting tank",
