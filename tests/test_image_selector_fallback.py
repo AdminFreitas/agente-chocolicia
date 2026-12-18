@@ -53,7 +53,7 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         seletor = ImageSelector()
         seletor.providers = [primeiro, segundo]
 
-        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg", largura=1600, altura=1000)
         with patch(
             "services.image_providers.selector.baixar_imagem_em_memoria",
             return_value=baixada,
@@ -85,7 +85,7 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         provedor = FakeProvider("pixabay", [candidate("pixabay", index) for index in range(3)])
         seletor = ImageSelector()
         seletor.providers = [provedor]
-        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg", largura=1600, altura=1000)
         with patch(
             "services.image_providers.selector.baixar_imagem_em_memoria",
             return_value=baixada,
@@ -105,7 +105,7 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         provedor = FakeProvider("openverse", [candidate("openverse", 99)])
         seletor = ImageSelector()
         seletor.providers = [provedor]
-        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg", largura=1600, altura=1000)
         with patch(
             "services.image_providers.selector.baixar_imagem_em_memoria",
             return_value=baixada,
@@ -140,7 +140,7 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         seletor = ImageSelector()
         seletor.providers = provedores
 
-        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg", largura=1600, altura=1000)
         with patch(
             "services.image_providers.selector.baixar_imagem_em_memoria",
             return_value=baixada,
