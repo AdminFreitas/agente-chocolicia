@@ -68,6 +68,52 @@ class VisionProviderFallbackTests(unittest.TestCase):
         self.assertFalse(detalhes.get("unavailable", False))
         groq.assert_not_called()
 
+    def test_requisicao_respeita_retry_after_com_limite_de_espera(self):
+        request = httpx.Request("POST", "https://api.example.test/chat/completions")
+        resposta_429 = httpx.Response(
+            429,
+            request=request,
+            headers={"Retry-After": "4"},
+        )
+        erro = httpx.HTTPStatusError(
+            "429 Too Many Requests",
+            request=request,
+            response=resposta_429,
+        )
+        resposta_ok = unittest.mock.MagicMock()
+        resposta_ok.raise_for_status.return_value = None
+        with patch.object(
+            vision.httpx,
+            "post",
+            side_effect=[erro, resposta_ok],
+        ) as post:
+            with patch.object(vision.time, "sleep") as sleep:
+                resultado = vision._post_com_retry_transitorio(
+                    "https://api.example.test/chat/completions"
+                )
+        self.assertIs(resultado, resposta_ok)
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(4.0)
+
+    def test_retry_after_nao_prende_runner_por_mais_de_dez_segundos(self):
+        request = httpx.Request("POST", "https://api.example.test/chat/completions")
+        resposta_429 = httpx.Response(
+            429,
+            request=request,
+            headers={"Retry-After": "120"},
+        )
+        erro = httpx.HTTPStatusError(
+            "429 Too Many Requests",
+            request=request,
+            response=resposta_429,
+        )
+        resposta_ok = unittest.mock.MagicMock()
+        resposta_ok.raise_for_status.return_value = None
+        with patch.object(vision.httpx, "post", side_effect=[erro, resposta_ok]):
+            with patch.object(vision.time, "sleep") as sleep:
+                vision._post_com_retry_transitorio("https://api.example.test/chat/completions")
+        sleep.assert_called_once_with(10.0)
+
     def test_requisicao_http_repete_uma_vez_erro_transitorio(self):
         resposta_json = json.dumps(visual_payload())
         resposta = unittest.mock.MagicMock()
@@ -95,7 +141,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
         self.assertTrue(aprovado)
         self.assertEqual(detalhes["provider"], "teste")
         self.assertEqual(post.call_count, 2)
-        sleep.assert_called_once_with(1)
+        sleep.assert_called_once_with(2.0)
 
 
 if __name__ == "__main__":
