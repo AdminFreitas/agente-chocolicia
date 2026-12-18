@@ -75,8 +75,8 @@ class ImageSelectorFallbackTests(unittest.TestCase):
                 baixar=False,
             )
 
-        self.assertEqual(primeiro.calls, 1)
-        self.assertEqual(segundo.calls, 1)
+        self.assertEqual(primeiro.calls, 3)
+        self.assertEqual(segundo.calls, 3)
         self.assertIsNotNone(resultado)
         self.assertEqual(resultado["provider"], "pexels")
 
@@ -155,7 +155,7 @@ class ImageSelectorFallbackTests(unittest.TestCase):
             )
 
         self.assertIsNone(resultado)
-        self.assertEqual([provider.calls for provider in provedores], [1, 1, 1, 1])
+        self.assertEqual([provider.calls for provider in provedores], [3, 3, 3, 3])
         self.assertEqual(verificar.call_count, 20)
 
 
