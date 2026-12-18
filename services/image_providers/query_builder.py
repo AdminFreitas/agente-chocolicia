@@ -101,7 +101,7 @@ TIP_QUERIES = (
     ("mousse de maracuja", "Brazilian passion fruit mousse dessert in glass with yellow pulp and dark seeds"),
     ("mousse", "mousse dessert served in glass ramekin"),
     ("maracuja", "passion fruit dessert yellow pulp black seeds"),
-    ("derretedeira", "commercial chocolate melter with melted chocolate in stainless steel basin"),
+    ("derretedeira", "Photo Tempereuse"),\n    ("derretedeira", "commercial chocolate melter with melted chocolate in stainless steel basin"),
     ("derretedeira", "electric chocolate melting pot stainless steel bowl"),
     ("derretedeira", "chocolate tempering machine liquid chocolate bowl"),
     ("derretedeira", "melting chocolate in stainless steel bowl bain marie pastry kitchen"),
