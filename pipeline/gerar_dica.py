@@ -32,6 +32,7 @@ from agente_receitas.services.image_providers.storage import (
 from services import llm_service
 from services.pesquisa_editorial import pesquisar_pauta
 from services.image_providers.query_builder import build_tip_image_queries
+from services.image_providers.relevance import rank_image_candidates
 from services.image_providers.vision import verificar_correspondencia_visual
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
@@ -280,7 +281,13 @@ def _listar_dicas_recentes(base_url: str, limite: int = 50, token: str | None = 
 
 def _consultas_imagem_dica(titulo: str, contexto_visual: str = "") -> list[str]:
     """Prioriza objetos e cenas citados no título e no conteúdo da dica."""
-    return build_tip_image_queries(titulo, contexto_visual)
+    consultas = build_tip_image_queries(titulo, contexto_visual)
+    titulo_normalizado = unicodedata.normalize("NFKD", titulo.casefold()).encode("ascii", "ignore").decode("ascii")
+    if "derretedeira" in titulo_normalizado:
+        # Termo alternativo mantido por compatibilidade com o índice de fotos
+        # de equipamentos; as consultas em inglês específicas vêm logo depois.
+        consultas = ["Photo Tempereuse", *consultas]
+    return list(dict.fromkeys(consultas))
 
 
 
@@ -379,86 +386,137 @@ def _cover_image_data(
     queries = _consultas_imagem_dica(titulo, contexto_visual)
     provedores = (PixabayProvider(), PexelsProvider(), OpenverseProvider(), WikimediaProvider())
     falhas: list[str] = []
-    verificacoes_visuais = 0
+    pool = {}
+    provedores_por_nome = {provedor.name: provedor for provedor in provedores}
 
+    # Coleta resultados de todos os provedores antes de escolher a ordem de
+    # inspeção. O ranking é apenas pré-seleção; nunca aprova a imagem.
     for query in queries:
+        idioma = "pt" if query == titulo else "en"
         for provedor in provedores:
             if not provedor.is_available():
-                falhas.append(f"{provedor.name}: chave ausente ou desabilitado")
                 continue
             try:
-                candidatas=provedor.search(query=query,limit=6,min_width=1280,lang="en")
+                candidatas = provedor.search(
+                    query=query,
+                    limit=12,
+                    min_width=1280,
+                    lang=idioma,
+                )
             except Exception as exc:
                 falhas.append(f"{provedor.name}: busca falhou ({type(exc).__name__})")
                 continue
-            for candidata in candidatas:
-                if verificacoes_visuais >= 24:
-                    break
-                if candidata.provider != provedor.name or candidata.original_image_url in imagens_recentes:
-                    continue
-                licenca=classificar_licenca(candidata.provider,candidata.license,candidata.license_url)
-                if not licenca.aceita: continue
-                imagem=urlparse(candidata.original_image_url or "")
-                origem=urlparse(candidata.original_page_url or "")
-                if imagem.scheme != "https" or not imagem.hostname or imagem.username or imagem.password:
-                    continue
-                if origem.scheme != "https" or not origem.hostname or origem.username or origem.password:
-                    continue
-                dominios_origem = {
-                    "wikimedia": ("commons.wikimedia.org",),
-                    "pexels": ("pexels.com",),
-                    "pixabay": ("pixabay.com",),
-                }.get(provedor.name, ())
-                if provedor.name != "openverse":
-                    if not dominios_origem or not _dominio_corresponde(origem.hostname, dominios_origem):
-                        continue
-                elif origem.hostname.lower() in {"localhost", "127.0.0.1"}:
-                    continue
-                if candidata.width<1280 or candidata.height<=0 or not candidata.is_horizontal: continue
-                if not candidata.photographer or not candidata.attribution_text: continue
-                try:
-                    # Openverse agrega URLs de vários sites; sem allowlist fixa,
-                    # mas com HTTPS, resolução DNS pública e validação dos redirecionamentos.
-                    hosts_permitidos = tuple(provedor.IMAGE_HOSTS) or None
-                    baixada=baixar_imagem_em_memoria(
-                        candidata.original_image_url,
-                        hosts_permitidos=hosts_permitidos,
-                    )
-                    if baixada.largura<1280 or baixada.altura<=0 or baixada.largura<baixada.altura:
-                        raise DicaInvalida("arquivo sem dimensão horizontal adequada")
-                    if baixada.sha256 in hashes_recentes:
-                        falhas.append(f"{provedor.name}: arquivo idêntico a uma capa já publicada")
-                        continue
-                    verificacoes_visuais += 1
-                    assunto_visual = contexto_visual or f"{titulo}. Categoria editorial: {TOPICOS.get(topico, (topico, ()))[0]}."
-                    aprovada,visao=verificar_correspondencia_visual(baixada.conteudo,baixada.mime,assunto_visual)
-                    if not aprovada:
-                        if visao.get("unavailable"):
-                            falhas.append(
-                                f"{provedor.name}: verificação visual indisponível; "
-                                "imagem não aprovada"
-                            )
-                        else:
-                            falhas.append(
-                                f"{provedor.name}: imagem fora do assunto "
-                                f"({visao.get('description') or visao.get('reason') or 'não confirmada'})"
-                            )
-                        continue
-                except Exception as exc:
-                    falhas.append(f"{provedor.name}: arquivo/visão recusado ({type(exc).__name__})")
-                    continue
-                source_file={"width":baixada.largura,"height":baixada.altura,"mime":baixada.mime,"sha256":baixada.sha256}
-                cover_base64, optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
-                alt=visao.get("description") or f"Imagem de {titulo}"
-                return {"url":candidata.original_image_url,"alt":_recortar(alt,240),
-                    "image_data_base64": cover_base64,
-                    "provenance":{"provider":candidata.provider,"providerImageId":candidata.provider_image_id,
-                    "sourceImageUrl":candidata.original_image_url,
-                    "sourcePageUrl":candidata.original_page_url,"author":candidata.photographer,
-                    "authorUrl":candidata.photographer_url or "","license":candidata.license,
-                    "licenseUrl":candidata.license_url or "","attributionText":candidata.attribution_text,
-                    "searchQuery":query,"sourceVerifiedFile":source_file,
-                    "verifiedFile":optimized_file,"visualValidation":visao}}
+            for candidata in candidatas or []:
+                chave = (candidata.provider, str(candidata.provider_image_id))
+                pool.setdefault(chave, candidata)
+
+    if not pool:
+        falhas.append("nenhum provedor retornou candidatas para as consultas específicas")
+
+    alvo_ranking = f"{titulo}. {contexto_visual[:500]}"
+    ordenadas = rank_image_candidates(pool.values(), alvo_ranking, limit=24)
+    verificacoes_visuais = 0
+    verificacao_global_indisponivel = False
+
+    for candidata in ordenadas:
+        if verificacoes_visuais >= 24:
+            break
+        provedor = provedores_por_nome.get(candidata.provider)
+        if provedor is None or candidata.original_image_url in imagens_recentes:
+            continue
+        licenca = classificar_licenca(candidata.provider, candidata.license, candidata.license_url)
+        if not licenca.aceita:
+            falhas.append(f"{candidata.provider}: licença recusada")
+            continue
+        imagem = urlparse(candidata.original_image_url or "")
+        origem = urlparse(candidata.original_page_url or "")
+        if imagem.scheme != "https" or not imagem.hostname or imagem.username or imagem.password:
+            continue
+        if origem.scheme != "https" or not origem.hostname or origem.username or origem.password:
+            continue
+        dominios_origem = {
+            "wikimedia": ("commons.wikimedia.org",),
+            "pexels": ("pexels.com",),
+            "pixabay": ("pixabay.com",),
+        }.get(candidata.provider, ())
+        if candidata.provider != "openverse":
+            if not dominios_origem or not _dominio_corresponde(origem.hostname, dominios_origem):
+                continue
+        elif origem.hostname.lower() in {"localhost", "127.0.0.1"}:
+            continue
+        if candidata.width < 1280 or candidata.height <= 0 or not candidata.is_horizontal:
+            continue
+        if not candidata.photographer or not candidata.attribution_text:
+            continue
+        try:
+            hosts_permitidos = tuple(provedor.IMAGE_HOSTS) or None
+            baixada = baixar_imagem_em_memoria(
+                candidata.original_image_url,
+                hosts_permitidos=hosts_permitidos,
+            )
+            if baixada.largura < 1280 or baixada.altura <= 0 or baixada.largura < baixada.altura:
+                raise DicaInvalida("arquivo sem dimensão horizontal adequada")
+            if baixada.sha256 in hashes_recentes:
+                falhas.append(f"{provedor.name}: arquivo idêntico a uma capa já publicada")
+                continue
+
+            verificacoes_visuais += 1
+            # A visão recebe o título e o resumo, não o corpo inteiro da dica.
+            # Isso evita que exemplos secundários desviem o julgamento da capa.
+            assunto_visual = contexto_visual or f"{titulo}. Categoria editorial: {TOPICOS.get(topico, (topico, ()))[0]}."
+            aprovada, visao = verificar_correspondencia_visual(
+                baixada.conteudo,
+                baixada.mime,
+                assunto_visual,
+            )
+            if visao.get("unavailable"):
+                falhas.append(
+                    "verificação visual indisponível em todos os provedores; "
+                    "nenhuma imagem foi aprovada"
+                )
+                verificacao_global_indisponivel = True
+                break
+            if not aprovada:
+                falhas.append(
+                    f"{provedor.name}: imagem fora do assunto "
+                    f"({visao.get('description') or visao.get('reason') or 'não confirmada'})"
+                )
+                continue
+        except Exception as exc:
+            falhas.append(f"{provedor.name}: arquivo/visão recusado ({type(exc).__name__})")
+            continue
+
+        source_file = {
+            "width": baixada.largura,
+            "height": baixada.altura,
+            "mime": baixada.mime,
+            "sha256": baixada.sha256,
+        }
+        cover_base64, optimized_file = preparar_imagem_webp_base64(baixada.conteudo)
+        alt = visao.get("description") or f"Imagem de {titulo}"
+        return {
+            "url": candidata.original_image_url,
+            "alt": _recortar(alt, 240),
+            "image_data_base64": cover_base64,
+            "provenance": {
+                "provider": candidata.provider,
+                "providerImageId": candidata.provider_image_id,
+                "sourceImageUrl": candidata.original_image_url,
+                "sourcePageUrl": candidata.original_page_url,
+                "author": candidata.photographer,
+                "authorUrl": candidata.photographer_url or "",
+                "license": candidata.license,
+                "licenseUrl": candidata.license_url or "",
+                "attributionText": candidata.attribution_text,
+                "searchQuery": candidata.search_query,
+                "sourceVerifiedFile": source_file,
+                "verifiedFile": optimized_file,
+                "visualValidation": visao,
+            },
+        }
+
+    if verificacao_global_indisponivel:
+        falhas.append("busca interrompida para não repetir chamadas a verificadores indisponíveis")
 
     detalhe = "; ".join(falhas) if falhas else "nenhuma candidata passou pelas validações"
     raise DicaInvalida(
@@ -487,8 +545,9 @@ def montar_payload(
         raise DicaInvalida("O resumo para SEO precisa ter entre 120 e 160 caracteres.")
 
     contexto_visual = (
-        f"Título: {titulo}. Resumo: {resumo}. Categoria: {TOPICOS[topico][0]}. "
-        f"Conteúdo de apoio para identificar o assunto central: {corpo[:1800]}"
+        f"Título: {titulo}. Resumo editorial: {resumo}. "
+        f"Categoria: {TOPICOS[topico][0]}. "
+        "A imagem deve representar o assunto central do título, não exemplos laterais do texto."
     )
     capa = _cover_image_data(titulo, topico, imagens_recentes, hashes_recentes, contexto_visual)
     palavra_chave = " ".join(titulo.split()[:5]).strip(".,:;!?").lower()

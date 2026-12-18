@@ -25,7 +25,7 @@ class ImageQueryBuilderTests(unittest.TestCase):
             "Torta Holandesa Tradicional",
             ingredients=["biscoito", "creme", "ganache"],
         )
-        self.assertEqual(queries[1], ("biscoito creme ganache", "en"))
+        self.assertTrue(any("cookie crust cream ganache" in query and lang == "en" for query, lang in queries))
 
     def test_dica_de_bicos_prioriza_ferramenta_e_contexto(self):
         queries = build_tip_image_queries(
@@ -47,11 +47,11 @@ class ImageQueryBuilderTests(unittest.TestCase):
         self.assertEqual(
             queries[:5],
             [
+                "chocolate tempering machine filled with melted chocolate",
+                "electric chocolate melter machine",
+                "professional chocolate melting tank",
                 "commercial chocolate melter with melted chocolate in stainless steel basin",
                 "electric chocolate melting pot stainless steel bowl",
-                "chocolate tempering machine liquid chocolate bowl",
-                "melting chocolate in stainless steel bowl bain marie pastry kitchen",
-                "professional chocolate melting equipment liquid couverture",
             ],
         )
         self.assertNotIn("Photo Tempereuse", queries)

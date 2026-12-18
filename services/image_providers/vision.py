@@ -195,7 +195,7 @@ def _verificar_openrouter(imagem: bytes, mime: str, assunto: str) -> tuple[bool,
         provider="openrouter",
         api_url="https://openrouter.ai/api/v1/chat/completions",
         api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
-        model=os.getenv("OPENROUTER_VISION_MODEL", "qwen/qwen3.8-27b").strip(),
+        model=os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free").strip(),
         extra_headers={
             "HTTP-Referer": os.getenv("SITE_BASE_URL", "https://www.chocolicia.site"),
             "X-Title": "Chocolicia Cover Verification",
