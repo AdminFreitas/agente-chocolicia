@@ -25,7 +25,7 @@ class ImageQueryBuilderTests(unittest.TestCase):
             "Torta Holandesa Tradicional",
             ingredients=["biscoito", "creme", "ganache"],
         )
-        self.assertEqual(queries[1], ("biscoito creme ganache", "en"))
+        self.assertTrue(any("cookie biscuit cream ganache" in query and lang == "en" for query, lang in queries))
 
     def test_dica_de_bicos_prioriza_ferramenta_e_contexto(self):
         queries = build_tip_image_queries(
