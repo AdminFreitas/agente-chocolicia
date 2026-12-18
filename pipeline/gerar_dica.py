@@ -380,7 +380,7 @@ def _cover_image_data(
     queries = _consultas_imagem_dica(titulo, contexto_visual)
     provedores = (PixabayProvider(), PexelsProvider(), OpenverseProvider(), WikimediaProvider())
     falhas: list[str] = []
-    pool: dict[tuple[str, str], StandardImageResult] = {}
+    pool = {}
     provedores_por_nome = {provedor.name: provedor for provedor in provedores}
 
     # Coleta resultados de todos os provedores antes de escolher a ordem de
