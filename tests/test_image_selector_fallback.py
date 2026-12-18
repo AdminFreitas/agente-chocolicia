@@ -81,6 +81,26 @@ class ImageSelectorFallbackTests(unittest.TestCase):
         self.assertEqual(resultado["provider"], "pexels")
 
 
+    def test_interrompe_quando_todos_os_verificadores_visuais_estao_indisponiveis(self):
+        provedor = FakeProvider("pixabay", [candidate("pixabay", index) for index in range(3)])
+        seletor = ImageSelector()
+        seletor.providers = [provedor]
+        baixada = SimpleNamespace(conteudo=b"image-bytes", mime="image/jpeg")
+        with patch(
+            "services.image_providers.selector.baixar_imagem_em_memoria",
+            return_value=baixada,
+        ), patch(
+            "services.image_providers.selector.verificar_correspondencia_visual",
+            return_value=(False, {"unavailable": True, "providers": ["gemini:429", "groq:429"]}),
+        ) as verificar:
+            resultado = seletor.buscar_e_armazenar_imagem(
+                titulo="Torta Holandesa",
+                categoria="Tortas",
+                baixar=False,
+            )
+        self.assertIsNone(resultado)
+        verificar.assert_called_once()
+
     def test_openverse_usa_host_dinamico_com_validacao_ssrf_ativa(self):
         provedor = FakeProvider("openverse", [candidate("openverse", 99)])
         seletor = ImageSelector()
