@@ -111,7 +111,7 @@ class ImageSelector:
         O ranking melhora a ordem de avaliação; não substitui nem flexibiliza
         licença, dimensões, proveniência, deduplicação ou aprovação visual.
         """
-        queries = self._gerar_queries(titulo, categoria, subcategoria, ingredientes)
+        # Três consultas de maior especificidade equilibram precisão e limites das APIs.\n        queries = self._gerar_queries(titulo, categoria, subcategoria, ingredientes)[:3]
         provedores_ativos = [p for p in self.providers if p.is_available()]
         if not provedores_ativos:
             logger.warning("[ImageSelector] Nenhum provedor de imagem ativo/configurado.")
