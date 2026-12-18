@@ -121,7 +121,7 @@ def _verificar_gemini(imagem: bytes, mime: str, assunto: str) -> tuple[bool, dic
 
 
 def _post_com_retry_transitorio(*args, **kwargs):
-    """Repete uma vez erros HTTP transitórios antes de acionar o próximo provedor."""
+    """Repete uma vez erros transitórios respeitando Retry-After, sem espera ilimitada."""
     for tentativa in range(2):
         try:
             response = httpx.post(*args, **kwargs)
@@ -129,7 +129,15 @@ def _post_com_retry_transitorio(*args, **kwargs):
             return response
         except Exception as exc:
             if tentativa == 0 and _erro_transitorio(exc):
-                time.sleep(1)
+                resposta = getattr(exc, "response", None)
+                cabecalhos = getattr(resposta, "headers", {}) or {}
+                retry_after = cabecalhos.get("Retry-After")
+                try:
+                    espera = float(retry_after) if retry_after else 2.0
+                except (TypeError, ValueError):
+                    espera = 2.0
+                # Não prende o runner: espera no máximo 10 s e então tenta uma vez.
+                time.sleep(min(max(espera, 1.0), 10.0))
                 continue
             raise
 
